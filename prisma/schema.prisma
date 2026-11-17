@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BOSS
+  WORKER
+}
+
+enum PaymentMethod {
+  MPESA_STK
+  CASH
+  CREDIT
+}
+
+enum SaleStatus {
+  PENDING_STK
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SaleItemType {
+  REFILL_SWAP
+  OUTRIGHT_PURCHASE
+}
+
+enum MovementType {
+  SALE_REFILL
+  SALE_OUTRIGHT
+  SUPPLIER_REFILL
+  SUPPLIER_NEW_STOCK
+  STOCK_TAKE_VARIANCE
+}
+
+model User {
+  id           String          @id @default(cuid())
+  name         String
+  phone        String          @unique
+  email        String          @unique
+  passwordHash String
+  role         Role            @default(WORKER)
+  isActive     Boolean         @default(true)
+  sales        Sale[]
+  stockTakes   StockTake[]
+  movements    StockMovement[]
+  createdAt    DateTime        @default(now())
+}
+
+model GasBrand {
+  id        String       @id @default(cuid())
+  name      String       @unique
+  colorHex  String       @default("#0F172A")
+  isActive  Boolean      @default(true)
+  products  GasProduct[]
+  createdAt DateTime     @default(now())
+}
+
+model GasProduct {
+  id            String          @id @default(cuid())
+  brandId       String
+  brand         GasBrand        @relation(fields: [brandId], references: [id])
+  sizeKg        Int
+  refillPrice   Int
+  outrightPrice Int
+  fullQty       Int             @default(0)
+  emptyQty      Int             @default(0)
+  saleItems     SaleItem[]
+  movements     StockMovement[]
+  stockItems    StockTakeItem[]
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([brandId, sizeKg])
+}
+
+model Client {
+  id         String   @id @default(cuid())
+  name       String
+  phone      String   @unique
+  location   String?
+  clientType String   @default("HOUSEHOLD")
+  sales      Sale[]
+  createdAt  DateTime @default(now())
+}
+
+model Sale {
+  id            String        @id @default(cuid())
+  receiptNo     String        @unique
+  clientId      String
+  client        Client        @relation(fields: [clientId], references: [id])
+  workerId      String
+  worker        User          @relation(fields: [workerId], references: [id])
+  totalAmount   Int
+  paymentMethod PaymentMethod
+  status        SaleStatus    @default(PENDING_STK)
+  cancelReason  String?
+  items         SaleItem[]
+  mpesaLog      MpesaLog?
+  createdAt     DateTime      @default(now())
+  completedAt   DateTime?
+
+  @@index([status, createdAt])
+  @@index([workerId, createdAt])
+}
+
+model SaleItem {
+  id        String       @id @default(cuid())
+  saleId    String
+  sale      Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId String
+  product   GasProduct   @relation(fields: [productId], references: [id])
+  itemType  SaleItemType @default(REFILL_SWAP)
+  quantity  Int
+  unitPrice Int
+  subtotal  Int
+}
+
+model MpesaLog {
+  id                String   @id @default(cuid())
+  saleId            String   @unique
+  sale              Sale     @relation(fields: [saleId], references: [id])
+  merchantRequestId String   @unique
+  checkoutRequestId String   @unique
+  phoneNumber       String
+  mpesaReceiptNo    String?  @unique
+  resultCode        Int?
+  resultDesc        String?
+  rawCallback       Json?
+  updatedAt         DateTime @updatedAt
+}
+
+model StockMovement {
+  id          String       @id @default(cuid())
+  productId   String
+  product     GasProduct   @relation(fields: [productId], references: [id])
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  type        MovementType
+  fullDelta   Int
+  emptyDelta  Int
+  referenceNo String?
+  notes       String?
+  createdAt   DateTime     @default(now())
+
+  @@index([productId, createdAt])
+}
+
+model StockTake {
+  id          String          @id @default(cuid())
+  auditCode   String          @unique
+  conductedBy String
+  user        User            @relation(fields: [conductedBy], references: [id])
+  notes       String?
+  items       StockTakeItem[]
+  createdAt   DateTime        @default(now())
+}
+
+model StockTakeItem {
+  id           String     @id @default(cuid())
+  stockTakeId  String
+  stockTake    StockTake  @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
+  productId    String
+  product      GasProduct @relation(fields: [productId], references: [id])
+  expectedFull Int
+  countedFull  Int
+  varianceFull Int
+  expectedEmpty Int
+  countedEmpty Int
+  varianceEmpty Int
+}
