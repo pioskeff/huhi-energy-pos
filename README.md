@@ -25,9 +25,9 @@ Demo accounts (local only): `boss@huhi.local` / `BossDemo2026!` and `worker@huhi
 | --- | --- | --- |
 | 1. Foundation, branding & schema | Foundation scaffolded | Next.js setup, HUHI tokens, persistence model, authentication and seeded demo environment. The initial boss/worker entry points and boss-only summary APIs are in place. |
 | 2. POS & cancellation | Implemented in source | Responsive counter/phone POS, client search/registration, refill/outright cart, line and draft cancellation, atomic cash checkout and worker delivery history. |
-| 3. Daraja M-Pesa | Next | Phone normalization, STK initiation, idempotent callbacks, status/query fallback and sandbox simulator. Only successful payments should settle stock. |
-| 4. Inventory, analytics & reports | Pending | Supplier restock, audited counts, brand manager, timeframe dashboard and Q4/yearly exports. |
-| 5. Field UAT & production | Pending | Production deployment, credentials/callback setup, live test and opening stock audit. |
+| 3. Daraja M-Pesa | Sandbox flow implemented in source | Kenyan phone normalization, Daraja STK initiation, idempotent callbacks, status/query fallback, cancellation and local sandbox success/cancel controls. No production collection is enabled until HUHI chooses its live shortcode. |
+| 4. Inventory, analytics & reports | Implemented in source | Supplier restock, audited counts, brand manager, timeframe dashboard and Q4/yearly CSV and print reports. |
+| 5. Field UAT & production | Readiness prepared; UAT/go-live pending | Docker/SQLite persistence setup, database health endpoint and field checklist are ready. Live Daraja collection still requires HUHI's confirmed shortcode and settlement route. |
 
 ### Phase 2 endpoints
 
@@ -35,7 +35,16 @@ Demo accounts (local only): `boss@huhi.local` / `BossDemo2026!` and `worker@huhi
 - `POST /api/sales/checkout`: accepts a client and order lines. Prices come from the catalog, full stock is checked and decremented conditionally, refill sales add empty shells, and the completed sale plus movement ledger are written in one transaction.
 - `GET /api/sales/mine`: returns only the signed-in worker’s deliveries.
 
-Cash sale is the payment path in this phase. M-Pesa STK checkout and cancellation of an unpaid payment request are Phase 3 work.
+The cash sale path remains available alongside M-Pesa checkout.
+
+### Phase 3 sandbox payment flow
+
+- With no Daraja credentials and `DARAJA_ENV="sandbox"`, M-Pesa checkout creates a local pending order. The **Simulate customer PIN success** and **Simulate customer cancellation** buttons exercise the same settlement/cancellation logic without sending a phone prompt or moving money.
+- To call Daraja sandbox, set the sandbox app's consumer key/secret, shortcode, passkey, and a publicly reachable HTTPS `DARAJA_CALLBACK_URL`. The default environment remains sandbox. Never point local testing at production credentials.
+- A sandbox payment is simulated and does not settle real HUHI funds. The local simulator doesn't send a handset prompt. A Daraja sandbox request uses sandbox credentials and a sandbox shortcode; whether a handset prompt can be shown depends on the test MSISDN supported by the Daraja app. A real STK collection requires a live HUHI Paybill/Till shortcode and Safaricom production approval; the customer phone is the payer's prompt destination, not the merchant's settlement destination.
+- `POST /api/mpesa/callback` is idempotent by CheckoutRequestID. `GET /api/sales/[id]/status` checks status and queries Daraja after 30 seconds if a callback is delayed. Only a confirmed success updates stock.
+- Pending STK quantities are tracked in `GasProduct.reservedQty`; the physical `fullQty` and `emptyQty` balances change only after a successful result. Failed or cancelled orders release their reservation.
+- Routes: `POST /api/mpesa/stkpush`, `POST /api/mpesa/callback`, `POST /api/mpesa/sandbox/simulate`, `GET /api/sales/[id]/status`, and `POST /api/sales/[id]/cancel`.
 
 ## Security and domain notes
 
@@ -43,3 +52,10 @@ Cash sale is the payment path in this phase. M-Pesa STK checkout and cancellatio
 - Completed transactions and stock movements must be written in a database transaction. A pending or failed STK sale must never decrement stock.
 - Protect every boss API and page on the server; hiding navigation is not authorization.
 - Configure Daraja credentials and an HTTPS callback URL only for Phase 3/production. Keep secrets out of source control.
+
+## Phase 5 deployment readiness
+
+- `Dockerfile` and `compose.yaml` run one Next.js instance with a durable Docker volume for `/data/huhi.db`; SQLite production needs persistent storage and backups. The app should stay single-instance while SQLite is the database. [Next.js self-hosting](https://nextjs.org/docs/app/guides/self-hosting) · [Prisma SQLite](https://docs.prisma.io/docs/orm/core-concepts/supported-databases/sqlite)
+- `/api/health` returns application/database readiness. `PHASE5_UAT.md` is the field walkthrough and the remaining live-payment gate.
+- Before starting Compose, set `SESSION_SECRET` in the shell. Compose keeps `DARAJA_ENV=sandbox`; live collection is intentionally disabled in the app until HUHI's merchant setup is approved.
+- The `db:migrate` and `db:deploy` scripts set `RUST_LOG=info` for the Prisma SQLite schema engine workaround in this environment.

@@ -69,6 +69,7 @@ model GasProduct {
   refillPrice   Int
   outrightPrice Int
   fullQty       Int             @default(0)
+  reservedQty   Int             @default(0) // Pending STK orders; does not change physical full stock
   emptyQty      Int             @default(0)
   saleItems     SaleItem[]
   movements     StockMovement[]

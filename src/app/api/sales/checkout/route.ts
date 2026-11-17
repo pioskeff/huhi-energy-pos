@@ -36,6 +36,10 @@ export async function POST(request: Request) {
       const products = await tx.gasProduct.findMany({ where: { id: { in: productIds }, brand: { isActive: true } }, include: { brand: true } });
       if (products.length !== productIds.length) throw new Error("PRODUCT_NOT_FOUND");
       const productMap = new Map(products.map(product => [product.id, product]));
+      for (const [productId, quantity] of quantities) {
+        const product = productMap.get(productId)!;
+        if (product.fullQty - product.reservedQty < quantity) throw new Error("INSUFFICIENT_STOCK");
+      }
 
       const lines = parsed.data.items.map(item => {
         const product = productMap.get(item.productId)!;
@@ -53,7 +57,8 @@ export async function POST(request: Request) {
       });
 
       for (const [productId, quantity] of quantities) {
-        const reserved = await tx.gasProduct.updateMany({ where: { id: productId, fullQty: { gte: quantity } }, data: { fullQty: { decrement: quantity } } });
+        const product = productMap.get(productId)!;
+        const reserved = await tx.gasProduct.updateMany({ where: { id: productId, fullQty: product.fullQty, reservedQty: product.reservedQty }, data: { fullQty: { decrement: quantity } } });
         if (reserved.count !== 1) throw new Error("INSUFFICIENT_STOCK");
         const productLines = lines.filter(line => line.productId === productId);
         const refillQty = productLines.filter(line => line.itemType === "REFILL_SWAP").reduce((sum, line) => sum + line.quantity, 0);

@@ -1,0 +1,10 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
+const prismaCli = join(process.cwd(), "node_modules", "prisma", "build", "index.js");
+const result = spawnSync(process.execPath, [prismaCli, "migrate", "deploy"], {
+  stdio: "inherit",
+  env: { ...process.env, RUST_LOG: process.env.RUST_LOG || "info" },
+});
+
+process.exit(result.status ?? 1);
