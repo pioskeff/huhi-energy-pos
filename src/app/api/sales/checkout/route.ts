@@ -10,6 +10,7 @@ const checkoutSchema = z.object({
     productId: z.string().min(1),
     itemType: z.enum(["REFILL_SWAP", "OUTRIGHT_PURCHASE"]),
     quantity: z.number().int().min(1).max(99),
+    expectedUnitPrice: z.number().int().positive(),
   })).min(1).max(50),
 });
 
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
       const lines = parsed.data.items.map(item => {
         const product = productMap.get(item.productId)!;
         const unitPrice = item.itemType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice;
+        if (item.expectedUnitPrice !== unitPrice) throw new Error("PRICE_CHANGED");
         return { ...item, unitPrice, subtotal: unitPrice * item.quantity, brandName: product.brand.name, sizeKg: product.sizeKg };
       });
       const totalAmount = lines.reduce((sum, item) => sum + item.subtotal, 0);
@@ -75,6 +77,7 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "";
     if (message === "CLIENT_NOT_FOUND") return NextResponse.json({ error: "Choose a registered client." }, { status: 404 });
     if (message === "PRODUCT_NOT_FOUND") return NextResponse.json({ error: "A selected product is no longer available." }, { status: 404 });
+    if (message === "PRICE_CHANGED") return NextResponse.json({ error: "A catalog price changed after this POS was opened. Refresh the POS and review the new total before completing the sale." }, { status: 409 });
     if (message === "INSUFFICIENT_STOCK") return NextResponse.json({ error: "There is not enough full stock to complete this order." }, { status: 409 });
     throw error;
   }

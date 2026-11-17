@@ -26,7 +26,7 @@ Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in 
 | 1. Foundation, branding & schema | Foundation scaffolded | Next.js setup, HUHI tokens, persistence model, authentication and seeded demo environment. The initial boss/worker entry points and boss-only summary APIs are in place. |
 | 2. POS & cancellation | Implemented in source | Responsive counter/phone POS, client search/registration, refill/outright cart, line and draft cancellation, atomic cash checkout and worker delivery history. |
 | 3. Daraja M-Pesa | Sandbox flow implemented in source | Kenyan phone normalization, Daraja STK initiation, idempotent callbacks, status/query fallback, cancellation and local sandbox success/cancel controls. No production collection is enabled until HUHI chooses its live shortcode. |
-| 4. Inventory, analytics & reports | Implemented in source | Supplier restock, audited counts, brand manager, timeframe dashboard and Q4/yearly CSV and print reports. |
+| 4. Inventory, analytics & reports | Implemented in source | Boss-only SKU price editing with change history, supplier restock, audited counts, brand manager, timeframe dashboard and Q4/yearly CSV and print reports. |
 | 5. Field UAT & production | Readiness prepared; UAT/go-live pending | Docker/SQLite persistence setup, database health endpoint and field checklist are ready. Live Daraja collection still requires HUHI's confirmed shortcode and settlement route. |
 
 ### Phase 2 endpoints

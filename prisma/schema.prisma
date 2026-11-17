@@ -49,6 +49,7 @@ model User {
   sales        Sale[]
   stockTakes   StockTake[]
   movements    StockMovement[]
+  priceChanges PriceChange[]
   createdAt    DateTime        @default(now())
 }
 
@@ -74,6 +75,7 @@ model GasProduct {
   saleItems     SaleItem[]
   movements     StockMovement[]
   stockItems    StockTakeItem[]
+  priceChanges  PriceChange[]
   updatedAt     DateTime        @updatedAt
 
   @@unique([brandId, sizeKg])
@@ -162,15 +164,30 @@ model StockTake {
 }
 
 model StockTakeItem {
-  id           String     @id @default(cuid())
-  stockTakeId  String
-  stockTake    StockTake  @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
-  productId    String
-  product      GasProduct @relation(fields: [productId], references: [id])
-  expectedFull Int
-  countedFull  Int
-  varianceFull Int
+  id            String     @id @default(cuid())
+  stockTakeId   String
+  stockTake     StockTake  @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
+  productId     String
+  product       GasProduct @relation(fields: [productId], references: [id])
+  expectedFull  Int
+  countedFull   Int
+  varianceFull  Int
   expectedEmpty Int
-  countedEmpty Int
+  countedEmpty  Int
   varianceEmpty Int
+}
+
+model PriceChange {
+  id                    String     @id @default(cuid())
+  productId             String
+  product               GasProduct @relation(fields: [productId], references: [id])
+  changedById           String
+  changedBy             User       @relation(fields: [changedById], references: [id])
+  previousRefillPrice   Int
+  newRefillPrice        Int
+  previousOutrightPrice Int
+  newOutrightPrice      Int
+  createdAt             DateTime   @default(now())
+
+  @@index([productId, createdAt])
 }

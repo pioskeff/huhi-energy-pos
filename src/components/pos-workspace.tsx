@@ -134,7 +134,7 @@ export function PosWorkspace({ products }: { products: Product[] }) {
     if (!client || !cart.length || busy) return;
     setBusy(true); setError("");
     try {
-      const response = await fetch("/api/sales/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: client.id, items: cart.map(line => ({ productId: line.product.id, itemType: line.itemType, quantity: line.quantity })) }) });
+      const response = await fetch("/api/sales/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: client.id, items: cart.map(line => ({ productId: line.product.id, itemType: line.itemType, quantity: line.quantity, expectedUnitPrice: line.unitPrice })) }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not complete this sale.");
       setReceipt(data.sale); setCart([]); setCartOpen(false); router.refresh();
@@ -146,7 +146,7 @@ export function PosWorkspace({ products }: { products: Product[] }) {
     if (!client || !cart.length || busy) return;
     setBusy(true); setError("");
     try {
-      const response = await fetch("/api/mpesa/stkpush", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: client.id, phone: paymentPhone, items: cart.map(line => ({ productId: line.product.id, itemType: line.itemType, quantity: line.quantity })) }) });
+      const response = await fetch("/api/mpesa/stkpush", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: client.id, phone: paymentPhone, items: cart.map(line => ({ productId: line.product.id, itemType: line.itemType, quantity: line.quantity, expectedUnitPrice: line.unitPrice })) }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not start the M-Pesa request.");
       setPendingPayment(data); setPaymentStatus("PENDING_STK"); setPaymentMessage(data.message ?? "Waiting for payment result."); setCartOpen(false); router.refresh();
