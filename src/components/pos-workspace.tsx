@@ -80,7 +80,7 @@ export function PosWorkspace({ products }: { products: Product[] }) {
     };
     void poll();
     return () => { active = false; if (timer) window.clearTimeout(timer); };
-  }, [pendingPayment?.saleId, router]);
+  }, [pendingPayment, router]);
 
   function add(product: Product, itemType = clientType) {
     const availableQty = product.fullQty - product.reservedQty;

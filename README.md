@@ -17,7 +17,7 @@ Responsive point of sale, cylinder inventory, and executive reporting for HUHI E
 4. Run `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed`.
 5. Start with `npm run dev` and open http://localhost:3000.
 
-Demo accounts (local only): `boss@huhi.local` / `BossDemo2026!` and `worker@huhi.local` / `WorkerDemo2026!`. The sign-in page also has one-tap demo buttons. Change these credentials before sharing the environment. Never use demo credentials or the SQLite development database in production.
+Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in `.env` (defaults: `boss@huhi.local` and `worker@huhi.local`). Passwords default to `BossDemo2026!` and `WorkerDemo2026!`; override them with `DEMO_BOSS_PASSWORD` and `DEMO_WORKER_PASSWORD`. The seed updates these two accounts by their reserved local phone numbers, so rerunning it preserves the configured emails. The sign-in page also has one-tap demo buttons. Never use demo credentials or the SQLite development database in production.
 
 ## Delivery phases
 

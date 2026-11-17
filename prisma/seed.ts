@@ -4,17 +4,19 @@ import { hash } from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
+  const bossEmail = process.env.DEMO_BOSS_EMAIL ?? "boss@huhi.local";
+  const workerEmail = process.env.DEMO_WORKER_EMAIL ?? "worker@huhi.local";
   const bossPass = await hash(process.env.DEMO_BOSS_PASSWORD ?? "BossDemo2026!", 12);
   const workerPass = await hash(process.env.DEMO_WORKER_PASSWORD ?? "WorkerDemo2026!", 12);
   const boss = await prisma.user.upsert({
-    where: { email: "boss@huhi.local" },
-    update: { passwordHash: bossPass, isActive: true },
-    create: { name: "HUHI Owner", email: "boss@huhi.local", phone: "254700000001", passwordHash: bossPass, role: "BOSS" },
+    where: { phone: "254700000001" },
+    update: { email: bossEmail, passwordHash: bossPass, isActive: true },
+    create: { name: "HUHI Owner", email: bossEmail, phone: "254700000001", passwordHash: bossPass, role: "BOSS" },
   });
   const worker = await prisma.user.upsert({
-    where: { email: "worker@huhi.local" },
-    update: { passwordHash: workerPass, isActive: true },
-    create: { name: "Demo Attendant", email: "worker@huhi.local", phone: "254700000002", passwordHash: workerPass, role: "WORKER" },
+    where: { phone: "254700000002" },
+    update: { email: workerEmail, passwordHash: workerPass, isActive: true },
+    create: { name: "Demo Attendant", email: workerEmail, phone: "254700000002", passwordHash: workerPass, role: "WORKER" },
   });
 
   const catalog = [
