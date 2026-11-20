@@ -296,6 +296,15 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
 .brand-sku-block h3 { font-size: 14px; margin: 0; }
 .brand-price-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 12px; }
 .report-print-area { min-width: 0; }
+.launch-intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; background: #fff; animation: launch-intro-in .24s ease-out both; }
+.launch-intro-content { width: min(100vw, 620px); text-align: center; }
+.launch-intro-video { display: block; width: 100%; height: auto; }
+.launch-intro-name { margin-top: -3px; color: var(--huhi-red); font-size: clamp(24px, 5vw, 34px); font-weight: 850; letter-spacing: 2px; }
+.launch-intro-name span { color: #477d20; font-weight: 650; }
+.launch-intro-caption { margin-top: 9px; color: var(--muted); font-size: 12px; letter-spacing: .35px; }
+.launch-intro-skip { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 650; }
+@keyframes launch-intro-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .launch-intro { animation: none; } }
 @media print {
   body { background: white; }
   .boss-topbar, .report-actions, .report-controls, .inline-alert, .mobile-cart-trigger { display: none !important; }

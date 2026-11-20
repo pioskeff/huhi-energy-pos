@@ -59,3 +59,8 @@ The cash sale path remains available alongside M-Pesa checkout.
 - `/api/health` returns application/database readiness. `PHASE5_UAT.md` is the field walkthrough and the remaining live-payment gate.
 - Before starting Compose, set `SESSION_SECRET` in the shell. Compose keeps `DARAJA_ENV=sandbox`; live collection is intentionally disabled in the app until HUHI's merchant setup is approved.
 - The `db:migrate` and `db:deploy` scripts set `RUST_LOG=info` for the Prisma SQLite schema engine workaround in this environment.
+
+## Installable app (PWA)
+
+- The `feature/installable-pwa` branch adds the HUHI app manifest, install icons, and a short branded opening animation. Supported browsers can install it from their browser menu and open it in a standalone window.
+- The app still connects to the central server for login, sales, and stock. Keep using HTTPS in deployment; offline sales and local phone databases are not enabled.

@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { SHOW_INTRO_AFTER_LOGIN_EVENT, SHOW_INTRO_AFTER_LOGIN_KEY } from "@/lib/launch-intro";
 
 export function LoginForm() {
+  const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -14,7 +17,13 @@ export function LoginForm() {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Unable to sign in.");
-      window.location.assign(data.redirectTo);
+      try {
+        window.sessionStorage.setItem(SHOW_INTRO_AFTER_LOGIN_KEY, "true");
+      } catch {
+        // Continue to the app if browser storage is unavailable.
+      }
+      window.dispatchEvent(new Event(SHOW_INTRO_AFTER_LOGIN_EVENT));
+      router.replace(data.redirectTo);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in."); setBusy(false); }
   }
 
