@@ -53,6 +53,13 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - Use **My deliveries** to find a receipt by number. Open a receipt and choose **Print / Save as PDF**. New receipts preserve the business name, customer name and line details at checkout.
 - Checkout and deposits accept a client-generated request ID for safe retries. Paybill and deposit references are normalized and unique across both workflows and historical M-Pesa references.
 
+### V2.1 Phase 3 owner discounts
+
+- A cashier can request a discount from an order with a customer selected. The owner reviews requests in **Boss → Discounts**, can revise or withdraw an unused approval, and can approve a rate directly on an order they prepare in the POS.
+- Rates are set in KES per kilogram and can include cents. The POS multiplies the rate by the LPG weight on each line. A line discount cannot exceed that line's selling value, and the order must have a positive payable amount. The current catalogue uses a combined price for an outright sale, so the limit uses the combined line price until gas and shell prices are tracked separately.
+- Changing the customer, products or quantities in the POS withdraws the active request. A catalogue price change also prevents the matching approval from being used. Checkout consumes the current approved version in the same transaction as the sale, payment and stock movements.
+- **My discounts** lets a cashier reopen their saved order. The owner can see previous decisions and the linked receipt. Receipt totals, worker cash, and revenue use the net amount. `Sale.totalAmount` and original line subtotals retain the whole-KES list prices, `SaleItem.discountMinor` records the line discount, and `SalePayment.amountMinor` stores the exact net payable.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.

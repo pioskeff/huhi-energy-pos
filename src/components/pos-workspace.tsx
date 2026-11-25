@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckoutPayment } from "@/components/checkout-payment";
+import { DiscountRequestForm } from "@/components/discount-request-form";
+import { formatMinor } from "@/lib/money";
+import type { DiscountQuote } from "@/lib/discounts";
+import type { SaleOrder } from "@/lib/sale-order";
 import { Search, UserRoundPlus, Trash2, Minus, Plus, ShoppingBag, X, ReceiptText, History } from "lucide-react";
 
 type Product = { id: string; sizeKg: number; refillPrice: number; outrightPrice: number; fullQty: number; reservedQty: number; emptyQty: number; brand: { id: string; name: string; colorHex: string } };
@@ -14,10 +18,21 @@ type Receipt = { id: string; receiptNo: string; totalAmount: number; createdAt: 
 
 const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
-export function PosWorkspace({ products, paybill }: { products: Product[]; paybill: { number: string; account: string } }) {
+export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
+
+export function PosWorkspace({ products, paybill, canApprove, restored, restoreFailed }: {
+  products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+  restored?: RestoredDiscount; restoreFailed: boolean;
+}) {
   const router = useRouter();
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [client, setClient] = useState<Client | null>(null);
+  const [cart, setCart] = useState<CartLine[]>(() => (restored?.items ?? []).flatMap(item => {
+    const product = products.find(product => product.id === item.productId);
+    return product ? [{
+      key: `${item.productId}:${item.itemType}`, product, itemType: item.itemType,
+      unitPrice: item.expectedUnitPrice, quantity: item.quantity,
+    }] : [];
+  }));
+  const [client, setClient] = useState<Client | null>(restored?.client ?? null);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Client[]>([]);
   const [clientSearchOpen, setClientSearchOpen] = useState(false);
@@ -25,21 +40,39 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
   const [clientForm, setClientForm] = useState({ name: "", phone: "", location: "", clientType: "HOUSEHOLD" });
   const [brandFilter, setBrandFilter] = useState("All Brands");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(restoreFailed ? "That discount order is no longer available. Prepare a new order if a discount is needed." : "");
   const [receipt, setReceipt] = useState<{ id: string; receiptNo: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<Receipt[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(Boolean(restored));
   const [clientType, setClientType] = useState<"REFILL_SWAP" | "OUTRIGHT_PURCHASE">("REFILL_SWAP");
   const [saleTypes, setSaleTypes] = useState<Record<string, "REFILL_SWAP" | "OUTRIGHT_PURCHASE">>({});
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [checkoutDiscount, setCheckoutDiscount] = useState<{ id: string; version: number; amountMinor: number }>();
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [quote, setQuote] = useState<DiscountQuote | null>(restored?.quote ?? null);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const invalidating = useRef(false);
   const [receiptSearch, setReceiptSearch] = useState("");
   const [historyError, setHistoryError] = useState("");
 
   const brands = useMemo(() => ["All Brands", ...Array.from(new Set(products.map(product => product.brand.name)))], [products]);
   const visibleProducts = brandFilter === "All Brands" ? products : products.filter(product => product.brand.name === brandFilter);
   const total = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const approved = quote?.status === "APPROVED" && quote.discountMinor !== null
+    ? { id: quote.id, version: quote.version, amountMinor: quote.discountMinor }
+    : undefined;
+  const payableMinor = total * 100 - (approved?.amountMinor ?? 0);
+  const weightKg = cart.reduce((sum, line) => sum + line.quantity * line.product.sizeKg, 0);
+  const order: SaleOrder | null = client && cart.length ? {
+    clientId: client.id,
+    items: cart.map(line => ({
+      productId: line.product.id, itemType: line.itemType,
+      quantity: line.quantity, expectedUnitPrice: line.unitPrice,
+    })),
+  } : null;
+  const activeQuoteId = quote && (quote.status === "PENDING" || quote.status === "APPROVED") ? quote.id : null;
   const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
 
   useEffect(() => {
@@ -54,12 +87,71 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
     return () => window.clearTimeout(timer);
   }, [query, clientSearchOpen]);
 
-  function add(product: Product, itemType = clientType) {
+  useEffect(() => {
+    if (!activeQuoteId || paymentOpen || withdrawing) return;
+    let stopped = false;
+    async function check() {
+      try {
+        const response = await fetch(`/api/discounts/${activeQuoteId}`, { cache: "no-store" });
+        if (!response.ok) return;
+        const { quote: current }: { quote: DiscountQuote } = await response.json();
+        if (!stopped) setQuote(previous => previous?.id === current.id && previous.version <= current.version ? current : previous);
+      } catch {
+        // Checkout revalidates the current approval even when a status refresh fails.
+      }
+    }
+    void check();
+    const timer = window.setInterval(() => void check(), 4000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [activeQuoteId, paymentOpen, withdrawing]);
+
+  async function withdrawDiscount() {
+    if (invalidating.current || paymentOpen || discountOpen) return false;
+    if (!activeQuoteId) {
+      setQuote(null);
+      return true;
+    }
+    invalidating.current = true;
+    setWithdrawing(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/discounts/${activeQuoteId}`, { method: "DELETE" });
+      if (!response.ok) throw new Error();
+      setQuote(null);
+      return true;
+    } catch {
+      setError("Could not withdraw the discount. Retry before editing this order.");
+      return false;
+    } finally {
+      invalidating.current = false;
+      setWithdrawing(false);
+    }
+  }
+
+  async function changeClient(next: Client | null) {
+    if (next?.id !== client?.id && !(await withdrawDiscount())) return;
+    setClient(next);
+    setClientSearchOpen(false);
+    setQuery("");
+  }
+
+  async function removeLine(key: string) {
+    if (await withdrawDiscount()) setCart(current => current.filter(line => line.key !== key));
+  }
+
+  async function clearCart() {
+    if (!(await withdrawDiscount())) return;
+    setCart([]);
+    setError("");
+  }
+
+  async function add(product: Product, itemType = clientType) {
     const availableQty = product.fullQty - product.reservedQty;
     if (availableQty < 1) return;
     const key = `${product.id}:${itemType}`;
     const currentQty = cart.filter(line => line.product.id === product.id).reduce((sum, line) => sum + line.quantity, 0);
     if (currentQty >= availableQty) { setError(`Only ${availableQty} available full ${product.brand.name} ${product.sizeKg} kg cylinder(s) in stock.`); return; }
+    if (!(await withdrawDiscount())) return;
     setError("");
     setCart(current => {
       const found = current.find(line => line.key === key);
@@ -69,7 +161,7 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
     setCartOpen(true);
   }
 
-  function adjust(key: string, delta: number) {
+  async function adjust(key: string, delta: number) {
     const target = cart.find(line => line.key === key);
     if (delta > 0 && target) {
       const sameProductQty = cart.filter(line => line.product.id === target.product.id).reduce((sum, line) => sum + line.quantity, 0);
@@ -79,6 +171,7 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
         return;
       }
     }
+    if (!(await withdrawDiscount())) return;
     setError("");
     setCart(current => current.flatMap(line => {
       if (line.key !== key) return [line];
@@ -88,7 +181,9 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
   }
 
   async function saveClient(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError("");
+    event.preventDefault();
+    if (!(await withdrawDiscount())) return;
+    setBusy(true); setError("");
     try {
       const response = await fetch("/api/clients", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(clientForm) });
       const data = await response.json();
@@ -127,14 +222,14 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
   return <div className="pos-app">
     <div className="pos-rail"><div className="rail-active"><ShoppingBag size={20} /><span>POS</span></div><button className="rail-link" onClick={openHistory}><History size={19} /><span>Deliveries</span></button><div className="rail-spacer" /><span className="rail-dot" title="Worker terminal" /></div>
     <div className="pos-center">
-      <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
+      <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
 
       <div className="client-bar-wrap">
         <div className={`client-bar ${client ? "client-selected" : ""}`} onClick={() => { setClientSearchOpen(true); setQuery(""); }}>
-          <Search size={19} />{client ? <><div className="client-summary"><strong>{client.name}</strong><span>{client.phone}{client.location ? ` · ${client.location}` : ""}</span></div><button className="clear-client" onClick={event => { event.stopPropagation(); setClient(null); }}>Change</button></> : <span>Search clients by name or phone</span>}
+          <Search size={19} />{client ? <><div className="client-summary"><strong>{client.name}</strong><span>{client.phone}{client.location ? ` · ${client.location}` : ""}</span></div><button className="clear-client" onClick={event => { event.stopPropagation(); void changeClient(null); }}>Change</button></> : <span>Search clients by name or phone</span>}
         </div>
         {clientSearchOpen && <div className="client-picker card"><div className="picker-search"><Search size={17} /><input autoFocus value={query} onChange={e => { setMatches([]); setQuery(e.target.value); }} placeholder="Name or phone number" /><button className="icon-button" onClick={() => setClientSearchOpen(false)} aria-label="Close client search"><X size={18} /></button></div>
-          <div className="client-results">{query.trim().length >= 2 && matches.map(match => <button key={match.id} className="client-result" onClick={() => { setClient(match); setClientSearchOpen(false); setQuery(""); }}><span className="client-initial">{match.name.slice(0, 1).toUpperCase()}</span><span><strong>{match.name}</strong><small>{match.phone}{match.location ? ` · ${match.location}` : ""}</small></span><span className="client-kind">{match.clientType === "RETAIL" ? "Retail" : "Household"}</span></button>)}{query.trim().length >= 2 && !matches.length && <div className="no-results">No matching clients. Add a new client to continue.</div>}</div>
+          <div className="client-results">{query.trim().length >= 2 && matches.map(match => <button key={match.id} className="client-result" onClick={() => void changeClient(match)}><span className="client-initial">{match.name.slice(0, 1).toUpperCase()}</span><span><strong>{match.name}</strong><small>{match.phone}{match.location ? ` · ${match.location}` : ""}</small></span><span className="client-kind">{match.clientType === "RETAIL" ? "Retail" : "Household"}</span></button>)}{query.trim().length >= 2 && !matches.length && <div className="no-results">No matching clients. Add a new client to continue.</div>}</div>
           <button className="new-client-action" onClick={() => { setClientSearchOpen(false); setNewClientOpen(true); }}><UserRoundPlus size={18} /> Add new client <span>+ New</span></button>
         </div>}
       </div>
@@ -159,16 +254,29 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
     <aside className={`checkout-panel ${cartOpen ? "cart-expanded" : ""}`}>
       <div className="cart-head"><div><h2>Order summary</h2><span>{itemCount} cylinder{itemCount === 1 ? "" : "s"} selected</span></div><button className="icon-button mobile-close" onClick={() => setCartOpen(false)} aria-label="Close order"><X /></button></div>
       <div className="cart-client"><span className="client-initial">{client ? client.name.slice(0, 1).toUpperCase() : <UserRoundPlus size={18} />}</span><span>{client ? <><strong>{client.name}</strong><small>{client.phone}</small></> : <span className="subtle">Choose a client to continue</span>}</span><button className="link-button" onClick={() => { setCartOpen(false); setClientSearchOpen(true); setQuery(""); }}>Select</button></div>
-      <div className="cart-lines">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-main"><strong>{line.product.brand.name} {line.product.sizeKg} kg</strong><span>{line.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"} · {kes(line.unitPrice)}</span></div><div className="quantity-controls"><button onClick={() => adjust(line.key, -1)} aria-label="Decrease quantity"><Minus size={15} /></button><b>{line.quantity}</b><button onClick={() => adjust(line.key, 1)} aria-label="Increase quantity"><Plus size={15} /></button><button className="delete-line" onClick={() => setCart(current => current.filter(item => item.key !== line.key))} aria-label="Remove item"><Trash2 size={17} /></button></div><strong className="line-subtotal">{kes(line.unitPrice * line.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingBag size={26} /><strong>Your order is empty</strong><span>Tap a cylinder to add it.</span></div>}</div>
+      <div className="cart-lines">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-main"><strong>{line.product.brand.name} {line.product.sizeKg} kg</strong><span>{line.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"} · {kes(line.unitPrice)}</span></div><div className="quantity-controls"><button onClick={() => adjust(line.key, -1)} aria-label="Decrease quantity"><Minus size={15} /></button><b>{line.quantity}</b><button onClick={() => adjust(line.key, 1)} aria-label="Increase quantity"><Plus size={15} /></button><button className="delete-line" onClick={() => void removeLine(line.key)} aria-label="Remove item"><Trash2 size={17} /></button></div><strong className="line-subtotal">{kes(line.unitPrice * line.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingBag size={26} /><strong>Your order is empty</strong><span>Tap a cylinder to add it.</span></div>}</div>
       {error && <div className="pos-error" role="alert">{error}</div>}
       <div className="cart-bottom">
-        <div className="cart-total"><span>Total</span><strong>{kes(total)}</strong></div>
-        <button className="secondary danger full" disabled={!cart.length || busy} onClick={() => { setCart([]); setError(""); }}>Clear order</button>
-        <button className="primary full" disabled={!client || !cart.length || busy} onClick={() => setPaymentOpen(true)}>Record payment</button>
+        {order && <div className="cart-discount">
+          {quote?.status === "PENDING" && <p role="status">Discount requested. Awaiting owner approval.</p>}
+          {approved && <p role="status">Owner discount −{formatMinor(approved.amountMinor)}</p>}
+          {quote?.status === "REJECTED" && <p role="status">The owner declined the discount.</p>}
+          {quote?.status === "INVALIDATED" && <p role="status">The discount no longer applies. Check current prices before submitting a new request.</p>}
+          {quote?.status === "USED" && <p role="status">This order was completed elsewhere. Clear it before starting another sale.</p>}
+          {activeQuoteId
+            ? <button className="link-button" disabled={withdrawing} onClick={() => void withdrawDiscount()}>Withdraw discount</button>
+            : quote?.status !== "USED" && <button className="link-button" disabled={busy} onClick={() => setDiscountOpen(true)}>{canApprove ? "Set owner discount" : "Request discount"}</button>}
+        </div>}
+        <div className="cart-total"><span>{approved ? "Amount due" : "Total"}</span><strong>{formatMinor(payableMinor)}</strong></div>
+        <button className="secondary danger full" disabled={!cart.length || busy || withdrawing} onClick={() => void clearCart()}>Clear order</button>
+        <button className="primary full" disabled={!order || busy || withdrawing || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
+          setCheckoutDiscount(approved);
+          setPaymentOpen(true);
+        }}>Record payment</button>
       </div>
     </aside>
 
-    <button className="mobile-cart-trigger" onClick={() => setCartOpen(true)}><span><ShoppingBag size={18} /> {itemCount} items</span><strong>{kes(total)} · Review order</strong></button>
+    <button className="mobile-cart-trigger" onClick={() => setCartOpen(true)}><span><ShoppingBag size={18} /> {itemCount} items</span><strong>{formatMinor(payableMinor)} · Review order</strong></button>
 
     {newClientOpen && <div className="modal-backdrop" onClick={() => setNewClientOpen(false)}><form className="client-modal card" onClick={e => e.stopPropagation()} onSubmit={event => void saveClient(event)}><button type="button" className="modal-close icon-button" onClick={() => setNewClientOpen(false)} aria-label="Close"><X /></button><div className="eyebrow">Client directory</div><h2>Register a client</h2><p className="subtle">Add the customer now and they’ll be ready for future deliveries.</p>
       <label className="form-label">Full name<input autoFocus required minLength={2} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} placeholder="e.g. Mama Njeri Retail" /></label>
@@ -178,13 +286,22 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
       {error && <p className="pos-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary" onClick={() => setNewClientOpen(false)}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Saving…" : "Save client"}</button></div>
     </form></div>}
 
-    {paymentOpen && client && (
+    {discountOpen && order && (
+      <DiscountRequestForm
+        order={order} subtotalMinor={total * 100} weightKg={weightKg} canApprove={canApprove}
+        onClose={() => setDiscountOpen(false)}
+        onSubmit={result => {
+          setQuote(result);
+          setDiscountOpen(false);
+          setError("");
+        }}
+      />
+    )}
+    {paymentOpen && order && (
       <CheckoutPayment
-        order={{ clientId: client.id, items: cart.map(line => ({
-          productId: line.product.id, itemType: line.itemType,
-          quantity: line.quantity, expectedUnitPrice: line.unitPrice,
-        })) }}
-        totalMinor={total * 100}
+        order={order}
+        totalMinor={total * 100 - (checkoutDiscount?.amountMinor ?? 0)}
+        discount={checkoutDiscount}
         paybill={paybill}
         onClose={() => setPaymentOpen(false)}
         onComplete={sale => {
@@ -193,8 +310,10 @@ export function PosWorkspace({ products, paybill }: { products: Product[]; paybi
           setCart([]);
           setCartOpen(false);
           setClient(null);
+          setQuote(null);
           setError("");
-          router.refresh();
+          if (restored) router.replace("/pos");
+          else router.refresh();
         }}
       />
     )}

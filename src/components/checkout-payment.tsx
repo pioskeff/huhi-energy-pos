@@ -2,16 +2,13 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { formatMinor, parseKes } from "@/lib/money";
+import type { SaleOrder } from "@/lib/sale-order";
 
-type Order = {
-  clientId: string;
-  items: { productId: string; itemType: "REFILL_SWAP" | "OUTRIGHT_PURCHASE"; quantity: number; expectedUnitPrice: number }[];
-};
-
-export function CheckoutPayment({ order, totalMinor, paybill, onClose, onComplete }: {
-  order: Order;
+export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose, onComplete }: {
+  order: SaleOrder;
   totalMinor: number;
   paybill: { number: string; account: string };
+  discount?: { id: string; version: number; amountMinor: number };
   onClose: () => void;
   onComplete: (sale: { id: string; receiptNo: string }) => void;
 }) {
@@ -36,7 +33,10 @@ export function CheckoutPayment({ order, totalMinor, paybill, onClose, onComplet
     const payment = isPaybill
       ? { method, receivedMinor, referenceCode, source, payerPhone, notes }
       : { method, receivedMinor };
-    const payload = attempt.current ?? JSON.stringify({ ...order, requestId: crypto.randomUUID(), payment });
+    const payload = attempt.current ?? JSON.stringify({
+      ...order, requestId: crypto.randomUUID(), payment,
+      ...(discount ? { discount: { id: discount.id, version: discount.version } } : {}),
+    });
     attempt.current = payload;
     setBusy(true);
     setError("");
@@ -68,6 +68,7 @@ export function CheckoutPayment({ order, totalMinor, paybill, onClose, onComplet
       <form className="client-modal card" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="checkout-payment-title">
         <h2 id="checkout-payment-title">Record payment</h2>
         <p className="subtle">Amount due {formatMinor(totalMinor)}</p>
+        {discount && <p className="subtle">Includes an owner discount of {formatMinor(discount.amountMinor)}.</p>}
         <fieldset className="payment-entry" disabled={busy || retryOnly}>
           <label className="form-label">Payment method
             <select value={method} onChange={event => {

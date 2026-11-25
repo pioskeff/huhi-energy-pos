@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { nairobiDateParts, nairobiMidnightUtc } from "@/lib/business-time";
+import { saleNetMinor } from "@/lib/sale-totals";
+import { formatMinor } from "@/lib/money";
 
 export async function GET(request: Request) {
   const boss = await requireRole("BOSS");
@@ -15,7 +17,7 @@ export async function GET(request: Request) {
   const months = type === "q4" ? [9, 10, 11] : Array.from({ length: 12 }, (_, month) => month);
 
   const [sales, audits] = await Promise.all([
-    db.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, include: { client: true, worker: true, items: { include: { product: { include: { brand: true } } } } }, orderBy: { createdAt: "asc" } }),
+    db.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, include: { client: true, worker: true, payment: { select: { amountMinor: true } }, items: { include: { product: { include: { brand: true } } } } }, orderBy: { createdAt: "asc" } }),
     db.stockTake.findMany({ where: { createdAt: { gte: start, lt: end } }, include: { items: true } }),
   ]);
   const monthly = months.map(month => ({ month, label: new Date(Date.UTC(year, month, 1)).toLocaleDateString("en-KE", { month: "long", timeZone: "UTC" }), revenue: 0, sales: 0, cylinders: 0 }));
@@ -28,19 +30,20 @@ export async function GET(request: Request) {
   let refillCylinders = 0;
   let outrightCylinders = 0;
   for (const sale of sales) {
-    revenue += sale.totalAmount;
+    const net = saleNetMinor(sale);
+    revenue += net;
     const month = monthMap.get(nairobiDateParts(sale.createdAt).month);
-    if (month) { month.revenue += sale.totalAmount; month.sales += 1; }
+    if (month) { month.revenue += net; month.sales += 1; }
     const worker = workerMap.get(sale.workerId) ?? { name: sale.worker.name, sales: 0, revenue: 0, cylinders: 0 };
-    worker.sales += 1; worker.revenue += sale.totalAmount; workerMap.set(sale.workerId, worker);
+    worker.sales += 1; worker.revenue += net; workerMap.set(sale.workerId, worker);
     const client = clientMap.get(sale.clientId) ?? { name: sale.client.name, phone: sale.client.phone, sales: 0, revenue: 0 };
-    client.sales += 1; client.revenue += sale.totalAmount; clientMap.set(sale.clientId, client);
+    client.sales += 1; client.revenue += net; clientMap.set(sale.clientId, client);
     for (const item of sale.items) {
       cylinders += item.quantity;
       if (month) month.cylinders += item.quantity;
       if (item.itemType === "REFILL_SWAP") refillCylinders += item.quantity; else outrightCylinders += item.quantity;
       const brand = brandMap.get(item.product.brand.name) ?? { revenue: 0, cylinders: 0, kg6: 0, kg13: 0 };
-      brand.revenue += item.subtotal; brand.cylinders += item.quantity;
+      brand.revenue += item.subtotal * 100 - item.discountMinor; brand.cylinders += item.quantity;
       if (item.product.sizeKg === 6) brand.kg6 += item.quantity;
       if (item.product.sizeKg === 13) brand.kg13 += item.quantity;
       brandMap.set(item.product.brand.name, brand);
@@ -63,8 +66,15 @@ export async function GET(request: Request) {
   const bestMonth = [...monthly].sort((a, b) => b.revenue - a.revenue)[0];
   const insights = [
     revenue ? `${brands[0]?.name ?? "No single brand"} leads with ${brands[0]?.share.toFixed(1) ?? "0.0"}% of revenue.` : "No completed sales were recorded in this reporting period.",
-    bestMonth?.revenue ? `${bestMonth.label} was the strongest month at KES ${bestMonth.revenue.toLocaleString("en-KE")}.` : "No month has recorded revenue in this reporting period.",
+    bestMonth?.revenue ? `${bestMonth.label} was the strongest month at ${formatMinor(bestMonth.revenue)}.` : "No month has recorded revenue in this reporting period.",
     `${refillCylinders} refill swaps and ${outrightCylinders} outright purchases were completed.`,
   ];
-  return NextResponse.json({ type, year, start: start.toISOString(), end: end.toISOString(), revenue, salesCount: sales.length, cylinders, refillCylinders, outrightCylinders, weightSplit: { kg6: brands.reduce((sum, brand) => sum + brand.kg6, 0), kg13: brands.reduce((sum, brand) => sum + brand.kg13, 0) }, monthly: monthlyWithGrowth, quarterly, brands, workers, topClients, stockVariance: { ...variance, auditCount: audits.length }, insights });
+  const inKes = <T extends { revenue: number }>(rows: T[]) => rows.map(row => ({ ...row, revenue: row.revenue / 100 }));
+  return NextResponse.json({
+    type, year, start: start.toISOString(), end: end.toISOString(), revenue: revenue / 100,
+    salesCount: sales.length, cylinders, refillCylinders, outrightCylinders,
+    weightSplit: { kg6: brands.reduce((sum, brand) => sum + brand.kg6, 0), kg13: brands.reduce((sum, brand) => sum + brand.kg13, 0) },
+    monthly: inKes(monthlyWithGrowth), quarterly: inKes(quarterly), brands: inKes(brands),
+    workers: inKes(workers), topClients: inKes(topClients), stockVariance: { ...variance, auditCount: audits.length }, insights,
+  });
 }

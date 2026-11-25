@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { nairobiDateParts as localParts, nairobiMidnightUtc as localMidnightUtc } from "@/lib/business-time";
+import { saleNetMinor } from "@/lib/sale-totals";
 
 export type Period = "daily" | "weekly" | "monthly" | "yearly";
 
@@ -47,7 +48,7 @@ function bucketKey(period: Period, date: Date) {
 export async function getAnalytics(period: Period, now = new Date()) {
   const { start, end } = periodWindow(period, now);
   const [sales, paybillPendingCount] = await Promise.all([
-    db.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, include: { items: { include: { product: { include: { brand: true } } } } }, orderBy: { createdAt: "asc" } }),
+    db.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, include: { payment: { select: { amountMinor: true } }, items: { include: { product: { include: { brand: true } } } } }, orderBy: { createdAt: "asc" } }),
     db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, sale: { status: "COMPLETED", paymentMethod: "MPESA_PAYBILL", createdAt: { gte: start, lt: end } } } }),
   ]);
   const trend = bucketsFor(period, start);
@@ -57,27 +58,33 @@ export async function getAnalytics(period: Period, now = new Date()) {
   let cylindersSold = 0;
   let refillVolume = 0;
   let outrightVolume = 0;
+  let paybillRevenue = 0;
   for (const sale of sales) {
-    revenue += sale.totalAmount;
+    const net = saleNetMinor(sale);
+    revenue += net;
+    if (sale.paymentMethod === "MPESA_PAYBILL") paybillRevenue += net;
     const bucket = trend.find(item => item.key === bucketKey(period, sale.createdAt));
-    if (bucket) bucket.revenue += sale.totalAmount;
+    if (bucket) bucket.revenue += net;
     for (const item of sale.items) {
       cylindersSold += item.quantity;
       if (item.itemType === "REFILL_SWAP") refillVolume += item.quantity; else outrightVolume += item.quantity;
       if (bucket) bucket.cylinders += item.quantity;
       const brand = item.product.brand.name;
       const brandStat = brandMap.get(brand) ?? { revenue: 0, volume: 0 };
-      brandStat.revenue += item.subtotal; brandStat.volume += item.quantity; brandMap.set(brand, brandStat);
+      brandStat.revenue += item.subtotal * 100 - item.discountMinor; brandStat.volume += item.quantity; brandMap.set(brand, brandStat);
       const weightStat = weightMap.get(brand) ?? { kg6: 0, kg13: 0 };
       if (item.product.sizeKg === 6) weightStat.kg6 += item.quantity;
       if (item.product.sizeKg === 13) weightStat.kg13 += item.quantity;
       weightMap.set(brand, weightStat);
     }
   }
-  const brands = [...brandMap.entries()].map(([name, values]) => ({ name, ...values, share: revenue ? values.revenue / revenue * 100 : 0 })).sort((a, b) => b.revenue - a.revenue);
+  const brands = [...brandMap.entries()].map(([name, values]) => ({ name, volume: values.volume, revenue: values.revenue / 100, share: revenue ? values.revenue / revenue * 100 : 0 })).sort((a, b) => b.revenue - a.revenue);
   const brandWeights = [...weightMap.entries()].map(([brand, values]) => ({ brand, ...values }));
-  const paybillRevenue = sales.reduce((sum, sale) => sale.paymentMethod === "MPESA_PAYBILL" ? sum + sale.totalAmount : sum, 0);
-  return { period, start: start.toISOString(), end: end.toISOString(), revenue, salesCount: sales.length, cylindersSold, refillVolume, outrightVolume, paybillRevenue, paybillPendingCount, brands, brandWeights, trend };
+  return {
+    period, start: start.toISOString(), end: end.toISOString(), revenue: revenue / 100, salesCount: sales.length,
+    cylindersSold, refillVolume, outrightVolume, paybillRevenue: paybillRevenue / 100, paybillPendingCount, brands, brandWeights,
+    trend: trend.map(item => ({ ...item, revenue: item.revenue / 100 })),
+  };
 }
 
 export function assertPeriod(value: string | null): Period {

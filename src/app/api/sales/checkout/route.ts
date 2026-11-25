@@ -5,12 +5,16 @@ import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { nairobiDateCode } from "@/lib/business-time";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
-import { MAX_MONEY_MINOR } from "@/lib/money";
 import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePaymentReference, uniqueConflict } from "@/lib/payment-records";
+import { calculateDiscount } from "@/lib/discounts";
+import { loadSaleOrder, orderSchema, saleOrderError } from "@/lib/sale-order";
 
-const checkoutSchema = z.object({
+const checkoutSchema = orderSchema.extend({
   requestId: z.uuid(),
-  clientId: z.string().min(1),
+  discount: z.strictObject({
+    id: z.string().min(1).max(100),
+    version: z.number().int().positive().max(2_147_483_646),
+  }).optional(),
   payment: z.discriminatedUnion("method", [
     z.object({ method: z.literal("CASH"), receivedMinor: amountMinorSchema }),
     z.object({
@@ -22,12 +26,6 @@ const checkoutSchema = z.object({
       notes: z.string().trim().max(500).optional(),
     }),
   ]),
-  items: z.array(z.object({
-    productId: z.string().min(1),
-    itemType: z.enum(["REFILL_SWAP", "OUTRIGHT_PURCHASE"]),
-    quantity: z.number().int().min(1).max(99),
-    expectedUnitPrice: z.number().int().positive(),
-  })).min(1).max(50),
 });
 
 function receiptCode() {
@@ -40,8 +38,8 @@ export async function POST(request: Request) {
   if (!session) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the customer, order items, and payment details." }, { status: 400 });
-  const { requestId, clientId, items, payment } = parsed.data;
-  const requestHash = requestFingerprint({ clientId, items, payment });
+  const { requestId, clientId, items, payment, discount } = parsed.data;
+  const requestHash = requestFingerprint({ clientId, items, payment, ...(discount ? { discount } : {}) });
 
   async function previousSale() {
     const saved = await db.salePayment.findUnique({
@@ -63,38 +61,51 @@ export async function POST(request: Request) {
     if (previous) return previous;
     const sale = await db.$transaction(async tx => {
       if (payment.method === "MPESA_PAYBILL") await reservePaymentReference(tx, payment.referenceCode);
-      const client = await tx.client.findUnique({ where: { id: clientId } });
-      if (!client) throw new Error("CLIENT_NOT_FOUND");
-      const productIds = [...quantities.keys()];
-      const products = await tx.gasProduct.findMany({ where: { id: { in: productIds }, brand: { isActive: true } }, include: { brand: true } });
-      if (products.length !== productIds.length) throw new Error("PRODUCT_NOT_FOUND");
-      const productMap = new Map(products.map(product => [product.id, product]));
+      const { client, productMap, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
       for (const [productId, quantity] of quantities) {
         const product = productMap.get(productId)!;
         if (product.fullQty - product.reservedQty < quantity) throw new Error("INSUFFICIENT_STOCK");
       }
 
-      const lines = items.map(item => {
-        const product = productMap.get(item.productId)!;
-        const unitPrice = item.itemType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice;
-        if (item.expectedUnitPrice !== unitPrice) throw new Error("PRICE_CHANGED");
-        return { ...item, unitPrice, subtotal: unitPrice * item.quantity, brandName: product.brand.name, sizeKg: product.sizeKg };
-      });
-      const totalAmount = lines.reduce((sum, item) => sum + item.subtotal, 0);
-      const amountMinor = totalAmount * 100;
-      if (amountMinor > MAX_MONEY_MINOR) throw new Error("ORDER_TOO_LARGE");
+      const approval = discount ? await tx.discountRequest.findFirst({
+        where: {
+          id: discount.id, version: discount.version, workerId: session.id, clientId,
+          orderHash, status: "APPROVED", saleId: null,
+        },
+      }) : null;
+      if (discount && !approval?.rateMinor) throw new Error("DISCOUNT_UNAVAILABLE");
+      const appliedDiscount = approval?.rateMinor ? calculateDiscount(lines, approval.rateMinor) : null;
+      const amountMinor = appliedDiscount?.payableMinor ?? subtotalMinor;
+      const saleLines = lines.map(({ productId, itemType, quantity, unitPrice, subtotal }, index) => ({
+        productId, itemType, quantity, unitPrice, subtotal,
+        discountMinor: appliedDiscount?.lineDiscounts[index] ?? 0,
+      }));
       if (payment.method === "CASH" && payment.receivedMinor < amountMinor) throw new Error("INSUFFICIENT_TENDER");
       if (payment.method === "MPESA_PAYBILL" && payment.receivedMinor !== amountMinor) throw new Error("PAYBILL_AMOUNT_MISMATCH");
       const { businessName, receiptContact, receiptAddress } = await tx.businessSettings.findUniqueOrThrow({ where: { id: BUSINESS_SETTINGS_ID } });
       const receiptNo = receiptCode();
       const created = await tx.sale.create({
         data: {
-          receiptNo, clientId: client.id, workerId: session.id, totalAmount,
+          receiptNo, clientId: client.id, workerId: session.id, totalAmount: subtotalMinor / 100,
           paymentMethod: payment.method, status: "COMPLETED", completedAt: new Date(),
-          items: { create: lines.map(({ productId, itemType, quantity, unitPrice, subtotal }) => ({ productId, itemType, quantity, unitPrice, subtotal })) },
+          items: { create: saleLines },
         },
         select: { id: true, receiptNo: true },
       });
+      if (approval && appliedDiscount) {
+        const version = approval.version + 1;
+        const claimed = await tx.discountRequest.updateMany({
+          where: { id: approval.id, version: approval.version, status: "APPROVED", saleId: null },
+          data: { saleId: created.id, status: "USED", version },
+        });
+        if (!claimed.count) throw new Error("DISCOUNT_UNAVAILABLE");
+        await tx.discountDecision.create({
+          data: {
+            requestId: approval.id, actorId: session.id, status: "USED", version,
+            rateMinor: approval.rateMinor, discountMinor: appliedDiscount.discountMinor,
+          },
+        });
+      }
       await tx.salePayment.create({
         data: {
           saleId: created.id, requestId, requestHash, amountMinor,
@@ -105,8 +116,8 @@ export async function POST(request: Request) {
           } : {}),
           receiptSnapshot: {
             businessName, receiptContact, receiptAddress, clientName: client.name,
-            items: lines.map(({ brandName, sizeKg, itemType, quantity, unitPrice, subtotal }) => ({
-              brandName, sizeKg, itemType, quantity, unitPrice, subtotal,
+            items: lines.map(({ brandName, sizeKg, itemType, quantity, unitPrice, subtotal }, index) => ({
+              brandName, sizeKg, itemType, quantity, unitPrice, subtotal, discountMinor: saleLines[index].discountMinor,
             })),
           },
         },
@@ -131,13 +142,12 @@ export async function POST(request: Request) {
     const previous = await previousSale();
     if (previous) return previous;
     const message = error instanceof Error ? error.message : "";
-    if (message === "CLIENT_NOT_FOUND") return NextResponse.json({ error: "Choose a registered client." }, { status: 404 });
-    if (message === "PRODUCT_NOT_FOUND") return NextResponse.json({ error: "A selected product is no longer available." }, { status: 404 });
-    if (message === "PRICE_CHANGED") return NextResponse.json({ error: "A catalog price changed after this POS was opened. Refresh the POS and review the new total before completing the sale." }, { status: 409 });
+    const orderIssue = saleOrderError(message);
+    if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
+    if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
     if (message === "INSUFFICIENT_STOCK") return NextResponse.json({ error: "There is not enough full stock to complete this order." }, { status: 409 });
     if (message === "INSUFFICIENT_TENDER") return NextResponse.json({ error: "Cash received is below the order total." }, { status: 400 });
     if (message === "PAYBILL_AMOUNT_MISMATCH") return NextResponse.json({ error: "The Paybill payment must match the order total." }, { status: 400 });
-    if (message === "ORDER_TOO_LARGE") return NextResponse.json({ error: "This order exceeds the supported total." }, { status: 400 });
     if (message === "REFERENCE_ALREADY_USED" || (payment.method === "MPESA_PAYBILL" && uniqueConflict(error))) {
       return NextResponse.json({ error: "This M-Pesa reference has already been recorded." }, { status: 409 });
     }

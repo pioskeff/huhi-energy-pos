@@ -7,6 +7,7 @@ import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/recor
 import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
+import { saleNetMinor } from "@/lib/sale-totals";
 import { depositHistorySelect, workerCashTotals } from "@/lib/worker-cash";
 
 export default async function PaymentsPage({ searchParams }: {
@@ -49,7 +50,7 @@ export default async function PaymentsPage({ searchParams }: {
     db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null } }),
     receiptQuery ? db.sale.findMany({
       where: { status: "COMPLETED", receiptNo: { contains: receiptQuery } },
-      select: { id: true, receiptNo: true, totalAmount: true },
+      select: { id: true, receiptNo: true, totalAmount: true, payment: { select: { amountMinor: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 25,
     }) : [],
@@ -91,7 +92,7 @@ export default async function PaymentsPage({ searchParams }: {
               <div className="cash-record">
                 <h3>Receipts matching {receiptQuery}</h3>
                 {receiptMatches.length ? receiptMatches.map(sale => (
-                  <p key={sale.id}><Link className="table-link" href={`/receipts/${sale.id}`}>{sale.receiptNo}</Link> · {formatMinor(sale.totalAmount * 100)}</p>
+                  <p key={sale.id}><Link className="table-link" href={`/receipts/${sale.id}`}>{sale.receiptNo}</Link> · {formatMinor(saleNetMinor(sale))}</p>
                 )) : <p className="subtle">No matching receipts.</p>}
                 <Link className="table-link" href="/dashboard/payments">Clear search</Link>
               </div>

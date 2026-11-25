@@ -24,6 +24,14 @@ enum PaybillSource {
   CUSTOMER
 }
 
+enum DiscountStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INVALIDATED
+  USED
+}
+
 enum DepositStatus {
   RECORDED
   VERIFIED
@@ -67,6 +75,8 @@ model User {
   cashDeposits CashDeposit[]
   depositReviews CashDepositReview[]
   paybillReviews SalePayment[] @relation("PaybillReviewer")
+  discountRequests DiscountRequest[]
+  discountDecisions DiscountDecision[]
   createdAt    DateTime        @default(now())
 }
 
@@ -124,6 +134,7 @@ model Client {
   location   String?
   clientType String   @default("HOUSEHOLD")
   sales      Sale[]
+  discountRequests DiscountRequest[]
   createdAt  DateTime @default(now())
 }
 
@@ -141,11 +152,55 @@ model Sale {
   items         SaleItem[]
   mpesaLog      MpesaLog?
   payment       SalePayment?
+  discount      DiscountRequest?
   createdAt     DateTime      @default(now())
   completedAt   DateTime?
 
   @@index([status, createdAt])
   @@index([workerId, createdAt])
+}
+
+model DiscountRequest {
+  id            String         @id @default(cuid())
+  submissionId  String         @unique
+  submissionHash String
+  workerId      String
+  worker        User           @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  clientId      String
+  client        Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  clientName    String
+  orderHash     String
+  lines         Json
+  subtotalMinor Int
+  weightKg      Int
+  reason        String
+  status        DiscountStatus @default(PENDING)
+  version       Int            @default(0)
+  rateMinor     Int?
+  discountMinor Int?
+  saleId        String?        @unique
+  sale          Sale?          @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now())
+  decisions     DiscountDecision[]
+
+  @@index([workerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model DiscountDecision {
+  id            String         @id @default(cuid())
+  requestId     String
+  request       DiscountRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actorId       String
+  actor         User           @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  status        DiscountStatus
+  version       Int
+  rateMinor     Int?
+  discountMinor Int?
+  note          String?
+  createdAt     DateTime       @default(now())
+
+  @@unique([requestId, version])
 }
 
 model PaymentReference {
@@ -219,6 +274,7 @@ model SaleItem {
   quantity  Int
   unitPrice Int
   subtotal  Int
+  discountMinor Int @default(0)
 }
 
 model MpesaLog {

@@ -1,23 +1,49 @@
 import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
-import { PosWorkspace } from "@/components/pos-workspace";
-import { getSession } from "@/lib/auth";
+import { PosWorkspace, type RestoredDiscount } from "@/components/pos-workspace";
+import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
+import { discountStatusSelect, isCurrentDiscount } from "@/lib/discounts";
+import { discountLinesSchema } from "@/lib/sale-order";
 
-export default async function PosPage() {
-  const session = await getSession();
+export default async function PosPage({ searchParams }: { searchParams: Promise<{ discount?: string | string[] }> }) {
+  const session = await getActiveSession();
   if (!session) redirect("/login");
-  const [products, settings] = await Promise.all([
+  const { discount } = await searchParams;
+  const [products, settings, saved] = await Promise.all([
     db.gasProduct.findMany({ where: { brand: { isActive: true } }, include: { brand: { select: { id: true, name: true, colorHex: true } } }, orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }] }),
     db.businessSettings.findUniqueOrThrow({
       where: { id: BUSINESS_SETTINGS_ID },
       select: { paybillNumber: true, paybillAccount: true },
     }),
+    typeof discount === "string" ? db.discountRequest.findFirst({
+      where: { id: discount, workerId: session.id, status: { in: ["PENDING", "APPROVED"] } },
+      select: { ...discountStatusSelect, lines: true, orderHash: true, clientId: true, client: true },
+    }) : null,
   ]);
+  let restored: RestoredDiscount | undefined;
+  if (saved && await isCurrentDiscount(db, saved)) {
+    const items = discountLinesSchema.parse(saved.lines);
+    if (items.every(item => products.some(product => product.id === item.productId))) {
+      restored = {
+        client: saved.client, items,
+        quote: {
+          id: saved.id, status: saved.status, version: saved.version, rateMinor: saved.rateMinor,
+          discountMinor: saved.discountMinor, subtotalMinor: saved.subtotalMinor, weightKg: saved.weightKg,
+        },
+      };
+    }
+  }
   return <main className="shell pos-shell">
     <header className="topbar"><Brand /><div className="user-chip"><span>Delivery terminal</span><span className="avatar">{session.name.slice(0, 1).toUpperCase()}</span><strong className="worker-name">{session.name}</strong><LogoutButton /></div></header>
-    <PosWorkspace products={products} paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }} />
+    <PosWorkspace
+      products={products}
+      paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
+      canApprove={session.role === "BOSS"}
+      restored={restored}
+      restoreFailed={typeof discount === "string" && !restored}
+    />
   </main>;
 }

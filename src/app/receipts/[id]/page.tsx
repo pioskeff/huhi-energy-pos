@@ -6,6 +6,7 @@ import { PrintButton } from "@/components/print-button";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
+import { saleNetMinor } from "@/lib/sale-totals";
 
 const snapshotSchema = z.object({
   businessName: z.string(),
@@ -19,6 +20,7 @@ const snapshotSchema = z.object({
     quantity: z.number(),
     unitPrice: z.number(),
     subtotal: z.number(),
+    discountMinor: z.number().int().nonnegative().default(0),
   })),
 });
 
@@ -37,12 +39,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     items: sale.items.map(item => ({
       brandName: item.product.brand.name, sizeKg: item.product.sizeKg,
       itemType: item.itemType, quantity: item.quantity, unitPrice: item.unitPrice, subtotal: item.subtotal,
+      discountMinor: item.discountMinor,
     })),
   };
   const paymentLabel = {
     CASH: "Cash", MPESA_PAYBILL: "M-Pesa Paybill", MPESA_STK: "M-Pesa (legacy STK)", CREDIT: "Credit",
   }[sale.paymentMethod];
   const reference = sale.payment?.referenceCode ?? sale.mpesaLog?.mpesaReceiptNo;
+  const payableMinor = saleNetMinor(sale);
+  const discountMinor = details.items.reduce((sum, item) => sum + item.discountMinor, 0);
   return (
     <main className="receipt-page">
       <div className="receipt-tools">
@@ -67,12 +72,18 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             <tbody>{details.items.map((item, index) => (
               <tr key={index}>
                 <td>{item.brandName} {item.sizeKg} kg<small>{item.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"}</small></td>
-                <td>{item.quantity}</td><td>{formatMinor(item.unitPrice * 100)}</td><td>{formatMinor(item.subtotal * 100)}</td>
+                <td>{item.quantity}</td><td>{formatMinor(item.unitPrice * 100)}</td><td>{formatMinor(item.subtotal * 100 - item.discountMinor)}
+                  {item.discountMinor > 0 && <small>Discount {formatMinor(item.discountMinor)}</small>}
+                </td>
               </tr>
             ))}</tbody>
           </table>
         </div>
-        <div className="receipt-paper-total"><span>Total</span><strong>{formatMinor(sale.totalAmount * 100)}</strong></div>
+        {discountMinor > 0 && <div className="receipt-discount-summary">
+          <p>Subtotal <strong>{formatMinor(payableMinor + discountMinor)}</strong></p>
+          <p>Owner discount <strong>−{formatMinor(discountMinor)}</strong></p>
+        </div>}
+        <div className="receipt-paper-total"><span>Total</span><strong>{formatMinor(payableMinor)}</strong></div>
         <footer>
           <p>{paymentLabel}{reference ? ` · ${reference}` : ""}</p>
           {sale.payment?.source === "CUSTOMER" && !sale.payment.reconciledAt && <p>Pending business reconciliation</p>}
