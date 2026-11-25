@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { nairobiDateCode } from "@/lib/business-time";
 import { hasDarajaCredentials, initiateStkPush } from "@/lib/daraja";
 import { normalizeKenyanPhone } from "@/lib/phone";
 
@@ -13,8 +14,7 @@ const bodySchema = z.object({
 });
 
 function receiptNo() {
-  const now = new Date();
-  const date = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+  const date = nairobiDateCode();
   return `HUHI-${date}-${String(randomInt(0, 10000)).padStart(4, "0")}`;
 }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRole } from "@/lib/auth";
+import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 const schema = z.object({
@@ -10,7 +10,7 @@ const schema = z.object({
 });
 
 export async function PUT(request: Request) {
-  const boss = await requireRole("BOSS");
+  const boss = await requireActiveOwner();
   if (!boss) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const parsed = schema.safeParse(await request.json().catch(() => null));

@@ -211,6 +211,8 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
 .history-item p { color: var(--muted); font-size: 11px; margin: 8px 0; }
 .history-item-bottom strong { font-size: 13px; }
 .boss-topbar { gap: 24px; }
+.business-settings-form { max-width: 580px; margin-top: 20px; padding: clamp(16px, 4vw, 28px); }
+.business-settings-form .form-label:first-child { margin-top: 0; }
 .boss-nav { display: flex; align-items: center; gap: 5px; margin: 0 auto; }
 .boss-nav a { text-decoration: none; color: var(--muted); font-size: 13px; font-weight: 650; padding: 10px 13px; border-radius: 9px; }
 .boss-nav a:hover { background: #f8fafc; color: var(--ink); }
@@ -386,7 +388,8 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
   .cart-total strong { font-size: 20px; }
   .client-modal, .receipt-modal { padding: 25px 20px; }
   .payment-modal { padding: 26px 20px; }
-  .boss-topbar { padding: 0 12px; }
+  .boss-topbar { height: auto; min-height: 64px; flex-wrap: wrap; padding: 10px 12px; }
+  .boss-topbar .boss-nav { order: 1; width: 100%; margin: 0; }
   .boss-topbar .brand-name { font-size: 16px; }
   .boss-topbar .brand-mark { width: 32px; height: 32px; }
   .boss-nav a { padding: 8px 6px; font-size: 10px; }

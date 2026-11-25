@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { nairobiDateCode } from "@/lib/business-time";
 
 const schema = z.object({
   notes: z.string().trim().max(300).optional().default(""),
@@ -10,8 +11,7 @@ const schema = z.object({
 });
 
 function auditCode() {
-  const now = new Date();
-  const date = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+  const date = nairobiDateCode();
   return `AUD-${date}-${String(randomInt(1, 100)).padStart(2, "0")}`;
 }
 

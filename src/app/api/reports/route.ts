@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
-
-function localMidnightUtc(year: number, month: number, day = 1) {
-  return new Date(Date.UTC(year, month, day) - 3 * 60 * 60 * 1000);
-}
+import { nairobiDateParts, nairobiMidnightUtc } from "@/lib/business-time";
 
 export async function GET(request: Request) {
   const boss = await requireRole("BOSS");
@@ -12,9 +9,9 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const type = params.get("type") === "q4" ? "q4" : "yearly";
   const requestedYear = Number(params.get("year"));
-  const year = Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100 ? requestedYear : new Date().getFullYear();
-  const start = localMidnightUtc(year, type === "q4" ? 9 : 0);
-  const end = localMidnightUtc(year + 1, 0);
+  const year = Number.isInteger(requestedYear) && requestedYear >= 2000 && requestedYear <= 2100 ? requestedYear : nairobiDateParts(new Date()).year;
+  const start = nairobiMidnightUtc(year, type === "q4" ? 9 : 0);
+  const end = nairobiMidnightUtc(year + 1, 0);
   const months = type === "q4" ? [9, 10, 11] : Array.from({ length: 12 }, (_, month) => month);
 
   const [sales, audits] = await Promise.all([
@@ -32,8 +29,7 @@ export async function GET(request: Request) {
   let outrightCylinders = 0;
   for (const sale of sales) {
     revenue += sale.totalAmount;
-    const localDate = new Date(sale.createdAt.getTime() + 3 * 60 * 60 * 1000);
-    const month = monthMap.get(localDate.getUTCMonth());
+    const month = monthMap.get(nairobiDateParts(sale.createdAt).month);
     if (month) { month.revenue += sale.totalAmount; month.sales += 1; }
     const worker = workerMap.get(sale.workerId) ?? { name: sale.worker.name, sales: 0, revenue: 0, cylinders: 0 };
     worker.sales += 1; worker.revenue += sale.totalAmount; workerMap.set(sale.workerId, worker);

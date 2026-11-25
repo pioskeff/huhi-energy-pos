@@ -19,7 +19,22 @@ Responsive point of sale, cylinder inventory, and executive reporting for HUHI E
 
 Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in `.env` (defaults: `boss@huhi.local` and `worker@huhi.local`). Passwords default to `BossDemo2026!` and `WorkerDemo2026!`; override them with `DEMO_BOSS_PASSWORD` and `DEMO_WORKER_PASSWORD`. The seed updates these two accounts by their reserved local phone numbers, so rerunning it preserves the configured emails. The sign-in page also has one-tap demo buttons. Never use demo credentials or the SQLite development database in production.
 
-## Delivery phases
+## V2.1 foundation
+
+The V2.1 plan supersedes the original payment direction. The next payment release adds cash tender and change, manual Paybill confirmation, and worker deposits. During that release, review pending STK sales and reserved stock before retiring the active STK workflow. Keep legacy payment labels and records for history.
+
+| Existing foundation | V2.1 work |
+| --- | --- |
+| Cash checkout, sale lines and historical unit prices | Reuse transactional checkout. Add payment records, deposits, reconciliation and saved receipts. |
+| Boss and Worker accounts, owner price editor | Use Boss as the owner role. Add explicit manager reset permissions and owner-only discount approvals in their respective phases. |
+| Full and empty balances, supplier restock, stock-take and movements | Record actual returns, purchase costs and count discrepancies. Track stock adjustments and write-offs as separate approvals. |
+| Owner reports, analytics and HUHI brand assets | Reuse the logo and recorded sales. Build consolidated reports after costs, payments and sessions have their own records. |
+
+Run `npm run db:deploy` against the backed-up database and `npm run db:generate` before starting this version locally. In **Boss → Settings**, set the receipt business name and optional contact details, customer Paybill instructions, and separate worker deposit destination. Settings saves record the owner, time and saved version. Checkout and receipts will consume these settings in Phase 2.
+
+Keep historical money fields in whole KES. Define explicit integer minor-unit fields for new monetary records that need cents and convert deliberately at the boundary. Use the shared Nairobi date helpers for period boundaries and dated references.
+
+## Original delivery phases
 
 | Phase | Status | Scope / exit check |
 | --- | --- | --- |

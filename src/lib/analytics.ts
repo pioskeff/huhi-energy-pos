@@ -1,15 +1,7 @@
 import { db } from "@/lib/db";
+import { nairobiDateParts as localParts, nairobiMidnightUtc as localMidnightUtc } from "@/lib/business-time";
 
 export type Period = "daily" | "weekly" | "monthly" | "yearly";
-
-function localParts(date: Date) {
-  const shifted = new Date(date.getTime() + 3 * 60 * 60 * 1000);
-  return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth(), day: shifted.getUTCDate(), hour: shifted.getUTCHours() };
-}
-
-function localMidnightUtc(year: number, month: number, day: number) {
-  return new Date(Date.UTC(year, month, day) - 3 * 60 * 60 * 1000);
-}
 
 export function periodWindow(period: Period, now = new Date()) {
   const local = localParts(now);

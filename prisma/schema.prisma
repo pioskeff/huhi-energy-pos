@@ -50,7 +50,27 @@ model User {
   stockTakes   StockTake[]
   movements    StockMovement[]
   priceChanges PriceChange[]
+  settingsChanges BusinessSettingsChange[]
   createdAt    DateTime        @default(now())
+}
+
+model BusinessSettings {
+  id                     Int    @id
+  version                Int    @default(0)
+  businessName           String
+  receiptContact         String
+  receiptAddress         String
+  paybillNumber          String
+  paybillAccount         String
+  cashDepositDestination String
+}
+
+model BusinessSettingsChange {
+  version     Int      @id
+  changedById String
+  changedBy   User     @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  settings    Json
+  createdAt   DateTime @default(now())
 }
 
 model GasBrand {

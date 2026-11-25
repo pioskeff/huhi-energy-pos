@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { jwtVerify, SignJWT } from "jose";
 import type { Role } from "@prisma/client";
+import { db } from "@/lib/db";
 
 const COOKIE = "huhi_session";
 const secretValue = process.env.SESSION_SECRET;
@@ -53,4 +54,14 @@ export async function getSession(): Promise<SessionUser | null> {
 export async function requireRole(role: Role): Promise<SessionUser | null> {
   const session = await getSession();
   return session?.role === role ? session : null;
+}
+
+export async function requireActiveOwner() {
+  const session = await requireRole("BOSS");
+  if (!session) return null;
+
+  return db.user.findFirst({
+    where: { id: session.id, role: "BOSS", isActive: true },
+    select: { id: true, name: true },
+  });
 }
