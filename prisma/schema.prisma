@@ -57,6 +57,29 @@ enum MovementType {
   SUPPLIER_REFILL
   SUPPLIER_NEW_STOCK
   STOCK_TAKE_VARIANCE
+  SALE_EMPTY_RETURN
+  SUPPLIER_EMPTY_SENT
+  CUSTOMER_RETURN
+  SUPPLIER_RETURN
+  DAMAGED
+  AUTHORIZED_ADJUSTMENT
+  OPENING_STOCK
+}
+
+enum InventoryEntryType {
+  PURCHASE
+  EXCHANGE
+  CUSTOMER_RETURN
+  SUPPLIER_RETURN
+  DAMAGED
+  ADJUSTMENT
+}
+
+enum StockTakeStatus {
+  MATCHED
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model User {
@@ -77,6 +100,9 @@ model User {
   paybillReviews SalePayment[] @relation("PaybillReviewer")
   discountRequests DiscountRequest[]
   discountDecisions DiscountDecision[]
+  inventoryEntries InventoryEntry[]
+  costChanges StockCostChange[]
+  reviewedCounts StockTake[] @relation("StockTakeReviewer")
   createdAt    DateTime        @default(now())
 }
 
@@ -118,10 +144,19 @@ model GasProduct {
   fullQty       Int             @default(0)
   reservedQty   Int             @default(0) // Pending STK orders; does not change physical full stock
   emptyQty      Int             @default(0)
+  damagedFullQty Int           @default(0)
+  damagedEmptyQty Int          @default(0)
+  stockVersion  Int            @default(0)
+  refillCostMinor Int          @default(0)
+  outrightCostMinor Int        @default(0)
+  costEstimated Boolean        @default(true)
+  costVersion   Int            @default(0)
   saleItems     SaleItem[]
   movements     StockMovement[]
   stockItems    StockTakeItem[]
   priceChanges  PriceChange[]
+  costChanges   StockCostChange[]
+  entryLines    InventoryEntryLine[]
   updatedAt     DateTime        @updatedAt
 
   @@unique([brandId, sizeKg])
@@ -275,6 +310,8 @@ model SaleItem {
   unitPrice Int
   subtotal  Int
   discountMinor Int @default(0)
+  unitCostMinor Int?
+  costEstimated Boolean?
 }
 
 model MpesaLog {
@@ -302,6 +339,12 @@ model StockMovement {
   emptyDelta  Int
   referenceNo String?
   notes       String?
+  fullBefore  Int?
+  fullAfter   Int?
+  emptyBefore Int?
+  emptyAfter  Int?
+  damagedFullDelta Int @default(0)
+  damagedEmptyDelta Int @default(0)
   createdAt   DateTime     @default(now())
 
   @@index([productId, createdAt])
@@ -313,6 +356,13 @@ model StockTake {
   conductedBy String
   user        User            @relation(fields: [conductedBy], references: [id])
   notes       String?
+  status      StockTakeStatus?
+  requestId   String?         @unique
+  requestHash String?
+  reviewedById String?
+  reviewedBy User?            @relation("StockTakeReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt  DateTime?
+  reviewNote  String?
   items       StockTakeItem[]
   createdAt   DateTime        @default(now())
 }
@@ -329,6 +379,57 @@ model StockTakeItem {
   expectedEmpty Int
   countedEmpty  Int
   varianceEmpty Int
+  expectedVersion Int?
+  estimatedFullUnitCostMinor Int?
+  costEstimated Boolean?
+}
+
+model InventoryEntry {
+  id                  String   @id @default(cuid())
+  referenceNo         String   @unique
+  requestId           String   @unique
+  requestHash         String
+  type                InventoryEntryType
+  party               String?
+  externalReference   String?
+  sourceKey           String?  @unique
+  notes               String?
+  extraCostMinor      Int      @default(0)
+  recordedById        String
+  recordedBy          User     @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt           DateTime @default(now())
+  lines               InventoryEntryLine[]
+}
+
+model InventoryEntryLine {
+  id            String @id @default(cuid())
+  entryId       String
+  entry         InventoryEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  productId     String
+  product       GasProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  fullQuantity  Int
+  emptyQuantity Int
+  unitCostMinor Int?
+  costEstimated Boolean?
+
+  @@unique([entryId, productId])
+}
+
+model StockCostChange {
+  id                 String @id @default(cuid())
+  productId          String
+  product            GasProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  changedById        String
+  changedBy          User @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  oldRefillMinor     Int
+  newRefillMinor     Int
+  oldOutrightMinor   Int
+  newOutrightMinor   Int
+  oldEstimated       Boolean
+  newEstimated       Boolean
+  createdAt          DateTime @default(now())
+
+  @@index([productId, createdAt])
 }
 
 model PriceChange {

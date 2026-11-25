@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { completedSalesTotals } from "@/lib/sale-totals";
 
 export async function GET() {
-  const boss = await requireRole("BOSS");
+  const boss = await requireActiveOwner();
   if (!boss) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const [revenue, products] = await Promise.all([
     completedSalesTotals(),

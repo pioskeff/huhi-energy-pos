@@ -13,7 +13,12 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   if (!session) redirect("/login");
   const { discount } = await searchParams;
   const [products, settings, saved] = await Promise.all([
-    db.gasProduct.findMany({ where: { brand: { isActive: true } }, include: { brand: { select: { id: true, name: true, colorHex: true } } }, orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }] }),
+    db.gasProduct.findMany({
+      where: { brand: { isActive: true } },
+      select: { id: true, sizeKg: true, refillPrice: true, outrightPrice: true, fullQty: true, reservedQty: true, emptyQty: true,
+        brand: { select: { id: true, name: true, colorHex: true } } },
+      orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
+    }),
     db.businessSettings.findUniqueOrThrow({
       where: { id: BUSINESS_SETTINGS_ID },
       select: { paybillNumber: true, paybillAccount: true },

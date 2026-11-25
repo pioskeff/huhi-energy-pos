@@ -60,10 +60,17 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - Changing the customer, products or quantities in the POS withdraws the active request. A catalogue price change also prevents the matching approval from being used. Checkout consumes the current approved version in the same transaction as the sale, payment and stock movements.
 - **My discounts** lets a cashier reopen their saved order. The owner can see previous decisions and the linked receipt. Receipt totals, worker cash, and revenue use the net amount. `Sale.totalAmount` and original line subtotals retain the whole-KES list prices, `SaleItem.discountMinor` records the line discount, and `SalePayment.amountMinor` stores the exact net payable.
 
+### V2.1 Phase 4 inventory and costs
+
+- In **Boss → Inventory → Purchases and stock entries**, record new stock, supplier exchanges, customer or supplier returns, quarantine, and authorized adjustments. Supplier exchanges record full cylinders received and empty shells sent independently by SKU. The movement ledger stores before/after quantities, the user, reason, and a reference.
+- Refills require the cashier to record the actual empty shells received in checkout, including zero if applicable. Record additional or standalone returns separately. Outright sales decrease full stock. Customer and supplier returns in this screen are physical stock entries; any resulting refund or supplier credit follows its own financial workflow.
+- **Stock counts** is available from the POS and owner inventory. Discrepancies wait for the owner's approval or rejection. A later movement on an affected SKU requires a fresh count before approval. Quarantined stock stays separate from usable full and empty balances.
+- **Edit costs** sets separate costs for refill and outright sales. Initial sample costs are 70% of list prices and are marked as estimates. A completed sale stores the unit cost and estimate flag at checkout. Historical sales without cost data remain unknown. The current approach uses the catalogue cost at time of sale. It is not FIFO or weighted average. Purchase costs and additional acquisition costs are stored per receipt and do not silently update catalogue costs.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.
-- Completed checkout and stock movements use one database transaction. Recording actual empties returned by brand and size is part of the inventory phase.
+- Completed checkout and its stock movements, including actual empty returns, use one database transaction.
 - Protect every boss API and page on the server; hiding navigation is not authorization.
 
 ## Phase 5 deployment readiness

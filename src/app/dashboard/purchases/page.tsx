@@ -1,0 +1,66 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { BossHeader } from "@/components/boss-header";
+import { InventoryEntryForm } from "@/components/inventory-entry-form";
+import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { requireActiveOwner } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { entryLabels } from "@/lib/inventory-labels";
+import { formatMinor } from "@/lib/money";
+
+export default async function PurchasesPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+  const owner = await requireActiveOwner();
+  if (!owner) redirect("/");
+  const page = readPage((await searchParams).page);
+  const [products, entries] = await Promise.all([
+    db.gasProduct.findMany({
+      where: { brand: { isActive: true } },
+      select: { id: true, sizeKg: true, refillCostMinor: true, outrightCostMinor: true, costEstimated: true, brand: { select: { name: true } } },
+      orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
+    }),
+    db.inventoryEntry.findMany({
+      include: { recordedBy: { select: { name: true } }, lines: {
+        include: { product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
+      } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
+    }),
+  ]);
+  return (
+    <main className="shell">
+      <BossHeader name={owner.name} active="inventory" />
+      <section className="content cash-workspace">
+        <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
+        <div className="cash-layout">
+          <InventoryEntryForm products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
+          <section className="card cash-list">
+            <h2>Entry history</h2>
+            {!entries.length && <p className="subtle">No entries on this page.</p>}
+            {entries.slice(0, RECORD_PAGE_SIZE).map(entry => {
+              const acquisition = entry.type === "PURCHASE" || entry.type === "EXCHANGE";
+              const estimated = entry.lines.some(line => line.costEstimated);
+              const total = entry.lines.reduce((sum, line) => sum + line.fullQuantity * (line.unitCostMinor ?? 0), entry.extraCostMinor);
+              return (
+                <article className="cash-record" key={entry.id}>
+                  <div className="cash-record-heading"><h3>{entryLabels[entry.type]}</h3><strong>{entry.referenceNo}</strong></div>
+                  <p className="subtle">{entry.recordedBy.name} · {entry.createdAt.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" })}</p>
+                  {entry.party && <p>{entry.party}{entry.externalReference && ` · ${entry.externalReference}`}</p>}
+                  <ul className="discount-lines">{entry.lines.map(line => (
+                    <li key={line.id}>
+                      {line.product.brand.name} {line.product.sizeKg} kg · {line.fullQuantity} full / {line.emptyQuantity} empty
+                      {line.unitCostMinor !== null && ` · ${formatMinor(line.unitCostMinor)} each${line.costEstimated ? " (sample)" : ""}`}
+                    </li>
+                  ))}</ul>
+                  {entry.extraCostMinor > 0 && <p>Additional acquisition costs {formatMinor(entry.extraCostMinor)}</p>}
+                  {acquisition && <p><strong>{estimated ? "Estimated acquisition total" : "Acquisition total"} {formatMinor(total)}</strong></p>}
+                  {entry.notes && <p>{entry.notes}</p>}
+                </article>
+              );
+            })}
+            <RecordPagination page={page} hasMore={entries.length > RECORD_PAGE_SIZE} href={next => `/dashboard/purchases?page=${next}`} />
+          </section>
+        </div>
+      </section>
+    </main>
+  );
+}

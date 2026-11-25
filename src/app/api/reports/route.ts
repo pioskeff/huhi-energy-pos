@@ -62,7 +62,9 @@ export async function GET(request: Request) {
   const brands = [...brandMap.entries()].map(([name, values]) => ({ name, ...values, share: revenue ? values.revenue / revenue * 100 : 0 })).sort((a, b) => b.revenue - a.revenue);
   const workers = [...workerMap.values()].sort((a, b) => b.revenue - a.revenue);
   const topClients = [...clientMap.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
-  const variance = audits.flatMap(audit => audit.items).reduce((sum, item) => ({ full: sum.full + item.varianceFull, empty: sum.empty + item.varianceEmpty }), { full: 0, empty: 0 });
+  const variance = audits.filter(audit => audit.status === null || audit.status === "APPROVED")
+    .flatMap(audit => audit.items).reduce((sum, item) => ({ full: sum.full + item.varianceFull, empty: sum.empty + item.varianceEmpty }), { full: 0, empty: 0 });
+  const pendingCount = audits.filter(audit => audit.status === "PENDING").length;
   const bestMonth = [...monthly].sort((a, b) => b.revenue - a.revenue)[0];
   const insights = [
     revenue ? `${brands[0]?.name ?? "No single brand"} leads with ${brands[0]?.share.toFixed(1) ?? "0.0"}% of revenue.` : "No completed sales were recorded in this reporting period.",
@@ -75,6 +77,6 @@ export async function GET(request: Request) {
     salesCount: sales.length, cylinders, refillCylinders, outrightCylinders,
     weightSplit: { kg6: brands.reduce((sum, brand) => sum + brand.kg6, 0), kg13: brands.reduce((sum, brand) => sum + brand.kg13, 0) },
     monthly: inKes(monthlyWithGrowth), quarterly: inKes(quarterly), brands: inKes(brands),
-    workers: inKes(workers), topClients: inKes(topClients), stockVariance: { ...variance, auditCount: audits.length }, insights,
+    workers: inKes(workers), topClients: inKes(topClients), stockVariance: { ...variance, auditCount: audits.length, pendingCount }, insights,
   });
 }

@@ -1,69 +1,68 @@
-import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRole } from "@/lib/auth";
+import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { nairobiDateCode } from "@/lib/business-time";
+import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
+import { MAX_STOCK, stockReference } from "@/lib/stock-ledger";
 
+const count = z.number().int().min(0).max(MAX_STOCK);
 const schema = z.object({
-  notes: z.string().trim().max(300).optional().default(""),
-  items: z.array(z.object({ productId: z.string().min(1), countedFull: z.number().int().min(0), countedEmpty: z.number().int().min(0) })).min(1),
+  requestId: z.uuid(),
+  notes: z.string().trim().max(500),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(100), expectedVersion: z.number().int().min(0).max(2_147_483_647), countedFull: count, countedEmpty: count,
+  })).min(1).max(1000),
 });
 
-function auditCode() {
-  const date = nairobiDateCode();
-  return `AUD-${date}-${String(randomInt(1, 100)).padStart(2, "0")}`;
-}
-
 export async function POST(request: Request) {
-  const boss = await requireRole("BOSS");
-  if (!boss) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const worker = await getActiveSession();
+  if (!worker) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Enter full and empty counts for every active SKU." }, { status: 400 });
-  const submitted = new Map(parsed.data.items.map(item => [item.productId, item]));
-  if (submitted.size !== parsed.data.items.length) return NextResponse.json({ error: "Each SKU can appear only once in a stock-take." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Enter a whole number for each physical stock count." }, { status: 400 });
+  const { requestId, notes, items } = parsed.data;
+  const submitted = new Map(items.map(item => [item.productId, item]));
+  if (submitted.size !== items.length) return NextResponse.json({ error: "Each SKU can appear only once." }, { status: 400 });
+  const requestHash = requestFingerprint({ notes, items });
+  async function existing() {
+    const stockTake = await db.stockTake.findUnique({ where: { requestId }, select: { conductedBy: true, requestHash: true, auditCode: true, status: true } });
+    if (!stockTake) return null;
+    if (stockTake.conductedBy !== worker?.id || stockTake.requestHash !== requestHash) {
+      return NextResponse.json({ error: "This submission was already used with different counts." }, { status: 409 });
+    }
+    return NextResponse.json({ stockTake: { auditCode: stockTake.auditCode, status: stockTake.status } });
+  }
   try {
-    const audit = await db.$transaction(async tx => {
-      const products = await tx.gasProduct.findMany({ where: { brand: { isActive: true } }, include: { brand: true } });
-      if (products.length !== submitted.size || products.some(product => !submitted.has(product.id))) throw new Error("SKU_SET_CHANGED");
-      const items = products.map(product => {
-        const count = submitted.get(product.id)!;
-        if (count.countedFull < product.reservedQty) throw new Error("COUNT_BELOW_RESERVED");
+    const previous = await existing();
+    if (previous) return previous;
+    const stockTake = await db.$transaction(async tx => {
+      const products = await tx.gasProduct.findMany({ where: { brand: { isActive: true } } });
+      if (products.length !== submitted.size || products.some(product => submitted.get(product.id)?.expectedVersion !== product.stockVersion)) {
+        throw new Error("COUNT_STALE");
+      }
+      const lines = products.map(product => {
+        const { countedFull, countedEmpty } = submitted.get(product.id)!;
         return {
-          productId: product.id, product, countedFull: count.countedFull, countedEmpty: count.countedEmpty,
-          varianceFull: count.countedFull - product.fullQty, varianceEmpty: count.countedEmpty - product.emptyQty,
+          productId: product.id, expectedFull: product.fullQty, countedFull, varianceFull: countedFull - product.fullQty,
+          expectedEmpty: product.emptyQty, countedEmpty, varianceEmpty: countedEmpty - product.emptyQty,
+          expectedVersion: product.stockVersion, estimatedFullUnitCostMinor: product.outrightCostMinor,
+          costEstimated: product.costEstimated,
         };
       });
-      for (const item of items) {
-        const changed = await tx.gasProduct.updateMany({
-          where: { id: item.productId, fullQty: item.product.fullQty, emptyQty: item.product.emptyQty, reservedQty: item.product.reservedQty },
-          data: { fullQty: item.countedFull, emptyQty: item.countedEmpty },
-        });
-        if (changed.count !== 1) throw new Error("STOCK_CHANGED");
-      }
-      const code = auditCode();
-      const created = await tx.stockTake.create({ data: {
-        auditCode: code, conductedBy: boss.id, notes: parsed.data.notes || null,
-        items: { create: items.map(({ productId, product, countedFull, countedEmpty, varianceFull, varianceEmpty }) => ({
-          productId, expectedFull: product.fullQty, countedFull, varianceFull,
-          expectedEmpty: product.emptyQty, countedEmpty, varianceEmpty,
-        })) },
-      }, include: { items: true } });
-      for (const item of items) {
-        if (item.varianceFull || item.varianceEmpty) await tx.stockMovement.create({ data: {
-          productId: item.productId, userId: boss.id, type: "STOCK_TAKE_VARIANCE",
-          fullDelta: item.varianceFull, emptyDelta: item.varianceEmpty,
-          referenceNo: code, notes: parsed.data.notes || "Physical stock-take reconciliation",
-        } });
-      }
-      return created;
+      const requiresReview = lines.some(line => line.varianceFull !== 0 || line.varianceEmpty !== 0);
+      if (requiresReview && !notes) throw new Error("COUNT_REASON");
+      return tx.stockTake.create({ data: {
+        auditCode: stockReference("AUD"), conductedBy: worker.id, requestId, requestHash, notes: notes || null,
+        status: requiresReview ? "PENDING" : "MATCHED", items: { create: lines },
+      }, select: { auditCode: true, status: true } });
     });
-    return NextResponse.json({ stockTake: audit }, { status: 201 });
+    return NextResponse.json({ stockTake }, { status: 201 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (message === "SKU_SET_CHANGED") return NextResponse.json({ error: "The active SKU list changed. Refresh the sheet and recount." }, { status: 409 });
-    if (message === "COUNT_BELOW_RESERVED") return NextResponse.json({ error: "A counted full balance cannot be below pending STK reservations." }, { status: 409 });
-    if (message === "STOCK_CHANGED") return NextResponse.json({ error: "Stock changed while saving. Refresh and recount." }, { status: 409 });
+    if (uniqueConflict(error)) {
+      const previous = await existing();
+      if (previous) return previous;
+    }
+    if (error instanceof Error && error.message === "COUNT_STALE") return NextResponse.json({ error: "Stock changed after this sheet was loaded. Reload it and recount." }, { status: 409 });
+    if (error instanceof Error && error.message === "COUNT_REASON") return NextResponse.json({ error: "Enter what you observed for the variance." }, { status: 400 });
     throw error;
   }
 }

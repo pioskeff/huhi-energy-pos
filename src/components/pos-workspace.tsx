@@ -222,7 +222,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
   return <div className="pos-app">
     <div className="pos-rail"><div className="rail-active"><ShoppingBag size={20} /><span>POS</span></div><button className="rail-link" onClick={openHistory}><History size={19} /><span>Deliveries</span></button><div className="rail-spacer" /><span className="rail-dot" title="Worker terminal" /></div>
     <div className="pos-center">
-      <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
+      <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/stock-counts">Stock count</Link><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
 
       <div className="client-bar-wrap">
         <div className={`client-bar ${client ? "client-selected" : ""}`} onClick={() => { setClientSearchOpen(true); setQuery(""); }}>
@@ -300,6 +300,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
     {paymentOpen && order && (
       <CheckoutPayment
         order={order}
+        returnProducts={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg` }))}
         totalMinor={total * 100 - (checkoutDiscount?.amountMinor ?? 0)}
         discount={checkoutDiscount}
         paybill={paybill}

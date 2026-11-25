@@ -8,9 +8,13 @@ import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePaymentReference, uniqueConflict } from "@/lib/payment-records";
 import { calculateDiscount } from "@/lib/discounts";
 import { loadSaleOrder, orderSchema, saleOrderError } from "@/lib/sale-order";
+import { recordStockMovement, stockIssue } from "@/lib/stock-ledger";
 
 const checkoutSchema = orderSchema.extend({
   requestId: z.uuid(),
+  emptyReturns: z.array(z.object({
+    productId: z.string().min(1).max(100), quantity: z.number().int().positive().max(4950),
+  })).max(50).optional(),
   discount: z.strictObject({
     id: z.string().min(1).max(100),
     version: z.number().int().positive().max(2_147_483_646),
@@ -38,8 +42,8 @@ export async function POST(request: Request) {
   if (!session) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the customer, order items, and payment details." }, { status: 400 });
-  const { requestId, clientId, items, payment, discount } = parsed.data;
-  const requestHash = requestFingerprint({ clientId, items, payment, ...(discount ? { discount } : {}) });
+  const { requestId, clientId, items, payment, discount, emptyReturns } = parsed.data;
+  const requestHash = requestFingerprint({ clientId, items, payment, ...(discount ? { discount } : {}), ...(emptyReturns ? { emptyReturns } : {}) });
 
   async function previousSale() {
     const saved = await db.salePayment.findUnique({
@@ -62,6 +66,13 @@ export async function POST(request: Request) {
     const sale = await db.$transaction(async tx => {
       if (payment.method === "MPESA_PAYBILL") await reservePaymentReference(tx, payment.referenceCode);
       const { client, productMap, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
+      const refillQuantity = lines.reduce((sum, line) => sum + (line.itemType === "REFILL_SWAP" ? line.quantity : 0), 0);
+      const returns = emptyReturns ?? [];
+      if ((refillQuantity > 0 && !emptyReturns) || new Set(returns.map(line => line.productId)).size !== returns.length ||
+          returns.reduce((sum, line) => sum + line.quantity, 0) > refillQuantity) throw new Error("EMPTY_RETURNS_INVALID");
+      if (returns.length && await tx.gasProduct.count({
+        where: { id: { in: returns.map(line => line.productId) }, brand: { isActive: true } },
+      }) !== returns.length) throw new Error("PRODUCT_NOT_FOUND");
       for (const [productId, quantity] of quantities) {
         const product = productMap.get(productId)!;
         if (product.fullQty - product.reservedQty < quantity) throw new Error("INSUFFICIENT_STOCK");
@@ -76,10 +87,15 @@ export async function POST(request: Request) {
       if (discount && !approval?.rateMinor) throw new Error("DISCOUNT_UNAVAILABLE");
       const appliedDiscount = approval?.rateMinor ? calculateDiscount(lines, approval.rateMinor) : null;
       const amountMinor = appliedDiscount?.payableMinor ?? subtotalMinor;
-      const saleLines = lines.map(({ productId, itemType, quantity, unitPrice, subtotal }, index) => ({
-        productId, itemType, quantity, unitPrice, subtotal,
-        discountMinor: appliedDiscount?.lineDiscounts[index] ?? 0,
-      }));
+      const saleLines = lines.map(({ productId, itemType, quantity, unitPrice, subtotal }, index) => {
+        const product = productMap.get(productId)!;
+        return {
+          productId, itemType, quantity, unitPrice, subtotal,
+          discountMinor: appliedDiscount?.lineDiscounts[index] ?? 0,
+          unitCostMinor: itemType === "REFILL_SWAP" ? product.refillCostMinor : product.outrightCostMinor,
+          costEstimated: product.costEstimated,
+        };
+      });
       if (payment.method === "CASH" && payment.receivedMinor < amountMinor) throw new Error("INSUFFICIENT_TENDER");
       if (payment.method === "MPESA_PAYBILL" && payment.receivedMinor !== amountMinor) throw new Error("PAYBILL_AMOUNT_MISMATCH");
       const { businessName, receiptContact, receiptAddress } = await tx.businessSettings.findUniqueOrThrow({ where: { id: BUSINESS_SETTINGS_ID } });
@@ -124,16 +140,17 @@ export async function POST(request: Request) {
       });
 
       for (const [productId, quantity] of quantities) {
-        const product = productMap.get(productId)!;
-        const reserved = await tx.gasProduct.updateMany({ where: { id: productId, fullQty: product.fullQty, reservedQty: product.reservedQty }, data: { fullQty: { decrement: quantity } } });
-        if (reserved.count !== 1) throw new Error("INSUFFICIENT_STOCK");
         const productLines = lines.filter(line => line.productId === productId);
         const refillQty = productLines.filter(line => line.itemType === "REFILL_SWAP").reduce((sum, line) => sum + line.quantity, 0);
-        if (refillQty) await tx.gasProduct.update({ where: { id: productId }, data: { emptyQty: { increment: refillQty } } });
-        const fullDelta = -quantity;
-        const emptyDelta = refillQty;
-        const type = refillQty === quantity ? "SALE_REFILL" : productLines.every(line => line.itemType === "OUTRIGHT_PURCHASE") ? "SALE_OUTRIGHT" : "SALE_REFILL";
-        await tx.stockMovement.create({ data: { productId, userId: session.id, type, fullDelta, emptyDelta, referenceNo: receiptNo } });
+        const base = { productId, userId: session.id, referenceNo: receiptNo, emptyDelta: 0 };
+        await recordStockMovement(tx, { ...base, type: "SALE_REFILL", fullDelta: -refillQty });
+        await recordStockMovement(tx, { ...base, type: "SALE_OUTRIGHT", fullDelta: -(quantity - refillQty) });
+      }
+      for (const { productId, quantity } of returns) {
+        await recordStockMovement(tx, {
+          productId, userId: session.id, referenceNo: receiptNo,
+          type: "SALE_EMPTY_RETURN", fullDelta: 0, emptyDelta: quantity,
+        });
       }
       return created;
     });
@@ -146,11 +163,14 @@ export async function POST(request: Request) {
     if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
     if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
     if (message === "INSUFFICIENT_STOCK") return NextResponse.json({ error: "There is not enough full stock to complete this order." }, { status: 409 });
+    if (message === "EMPTY_RETURNS_INVALID") return NextResponse.json({ error: "Confirm the actual empty shells by brand and size. Their quantity cannot exceed the refills sold." }, { status: 400 });
     if (message === "INSUFFICIENT_TENDER") return NextResponse.json({ error: "Cash received is below the order total." }, { status: 400 });
     if (message === "PAYBILL_AMOUNT_MISMATCH") return NextResponse.json({ error: "The Paybill payment must match the order total." }, { status: 400 });
     if (message === "REFERENCE_ALREADY_USED" || (payment.method === "MPESA_PAYBILL" && uniqueConflict(error))) {
       return NextResponse.json({ error: "This M-Pesa reference has already been recorded." }, { status: 409 });
     }
+    const movementIssue = stockIssue(error);
+    if (movementIssue) return NextResponse.json({ error: movementIssue }, { status: 409 });
     throw error;
   }
 }

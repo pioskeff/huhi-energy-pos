@@ -4,11 +4,12 @@ import { useRef, useState, type FormEvent } from "react";
 import { formatMinor, parseKes } from "@/lib/money";
 import type { SaleOrder } from "@/lib/sale-order";
 
-export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose, onComplete }: {
+export function CheckoutPayment({ order, totalMinor, paybill, discount, returnProducts, onClose, onComplete }: {
   order: SaleOrder;
   totalMinor: number;
   paybill: { number: string; account: string };
   discount?: { id: string; version: number; amountMinor: number };
+  returnProducts: { id: string; label: string }[];
   onClose: () => void;
   onComplete: (sale: { id: string; receiptNo: string }) => void;
 }) {
@@ -19,6 +20,8 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose,
   const [payerPhone, setPayerPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [returnMode, setReturnMode] = useState("");
+  const [returns, setReturns] = useState<{ productId: string; quantity: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [retryOnly, setRetryOnly] = useState(false);
   const [error, setError] = useState("");
@@ -26,15 +29,22 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose,
   const receivedMinor = parseKes(amount);
   const validAmount = receivedMinor !== null && (method === "CASH" ? receivedMinor >= totalMinor : receivedMinor === totalMinor);
   const isPaybill = method === "MPESA_PAYBILL";
+  const refills = order.items.reduce((sum, line) => sum + (line.itemType === "REFILL_SWAP" ? line.quantity : 0), 0);
+  const returned = returns.map(line => ({ productId: line.productId, quantity: Number(line.quantity) }));
+  const returnedCount = returned.reduce((sum, line) => sum + line.quantity, 0);
+  const validReturns = !refills || returnMode === "none" || (returnMode === "received" && returns.length > 0 &&
+    returned.every(line => line.productId && Number.isInteger(line.quantity) && line.quantity > 0) &&
+    new Set(returned.map(line => line.productId)).size === returned.length && returnedCount <= refills);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !validAmount || !confirmed || (isPaybill && !referenceCode.trim())) return;
+    if (busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())) return;
     const payment = isPaybill
       ? { method, receivedMinor, referenceCode, source, payerPhone, notes }
       : { method, receivedMinor };
     const payload = attempt.current ?? JSON.stringify({
       ...order, requestId: crypto.randomUUID(), payment,
+      ...(refills ? { emptyReturns: returnMode === "none" ? [] : returned } : {}),
       ...(discount ? { discount: { id: discount.id, version: discount.version } } : {}),
     });
     attempt.current = payload;
@@ -70,6 +80,41 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose,
         <p className="subtle">Amount due {formatMinor(totalMinor)}</p>
         {discount && <p className="subtle">Includes an owner discount of {formatMinor(discount.amountMinor)}.</p>}
         <fieldset className="payment-entry" disabled={busy || retryOnly}>
+          {refills > 0 && (
+            <div className="checkout-empties">
+              <label className="form-label">Actual empty shells received
+                <select required value={returnMode} onChange={event => {
+                  setReturnMode(event.target.value);
+                  if (event.target.value === "received" && !returns.length) setReturns([{ productId: "", quantity: "1" }]);
+                }}>
+                  <option value="">Choose what the customer returned</option>
+                  <option value="none">No empty shells received</option>
+                  <option value="received">Record shells received</option>
+                </select>
+              </label>
+              {returnMode === "received" && (
+                <>
+                  {returns.map((line, index) => (
+                    <div className="inventory-fields" key={index}>
+                      <label className="form-label">Returned brand and size
+                        <select value={line.productId} required onChange={event => setReturns(current => current.map((row, i) => i === index ? { ...row, productId: event.target.value } : row))}>
+                          <option value="">Choose SKU</option>
+                          {returnProducts.map(product => <option key={product.id} value={product.id}>{product.label}</option>)}
+                        </select>
+                      </label>
+                      <label className="form-label">Quantity
+                        <input type="number" min={1} max={refills} required value={line.quantity} onChange={event => setReturns(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row))} />
+                      </label>
+                      <button type="button" className="secondary" onClick={() => setReturns(current => current.filter((_, i) => i !== index))}>Remove</button>
+                    </div>
+                  ))}
+                  <p className="subtle">{returnedCount} of {refills} refill cylinders returned. Combine quantities for the same SKU.</p>
+                  <button type="button" className="secondary" disabled={returns.length >= Math.min(50, refills, returnProducts.length)}
+                    onClick={() => setReturns(current => [...current, { productId: "", quantity: "1" }])}>Add another returned SKU</button>
+                </>
+              )}
+            </div>
+          )}
           <label className="form-label">Payment method
             <select value={method} onChange={event => {
               setMethod(event.target.value === "MPESA_PAYBILL" ? "MPESA_PAYBILL" : "CASH");
@@ -111,7 +156,7 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, onClose,
         {error && <p className="error" role="alert">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="secondary" onClick={onClose} disabled={busy || retryOnly}>Back</button>
-          <button type="submit" className="primary" disabled={busy || !validAmount || !confirmed || (isPaybill && !referenceCode.trim())}>
+          <button type="submit" className="primary" disabled={busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())}>
             {busy ? "Recording…" : retryOnly ? "Retry checkout" : "Complete sale"}
           </button>
         </div>

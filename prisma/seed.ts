@@ -26,7 +26,14 @@ async function main() {
   for (const item of catalog) {
     const brand = await prisma.gasBrand.upsert({ where: { name: item.name }, update: { colorHex: item.colorHex, isActive: true }, create: { name: item.name, colorHex: item.colorHex } });
     for (const sku of item.sizes) {
-      await prisma.gasProduct.upsert({ where: { brandId_sizeKg: { brandId: brand.id, sizeKg: sku.sizeKg } }, update: {}, create: { brandId: brand.id, ...sku } });
+      await prisma.gasProduct.upsert({
+        where: { brandId_sizeKg: { brandId: brand.id, sizeKg: sku.sizeKg } },
+        update: {},
+        create: {
+          brandId: brand.id, ...sku, refillCostMinor: sku.refillPrice * 70,
+          outrightCostMinor: sku.outrightPrice * 70,
+        },
+      });
     }
   }
 
