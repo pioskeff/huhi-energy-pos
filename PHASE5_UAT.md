@@ -1,6 +1,6 @@
 # Phase 5 field UAT and go-live checklist
 
-The production deployment is intentionally M-Pesa sandbox-only until HUHI confirms the live Paybill/Till shortcode and settlement route. Do not enable live credentials as part of a local or UAT run.
+V2.1 records cash and manually confirmed Paybill payments. Use fictional references and an isolated database during UAT.
 
 ## Before field UAT
 
@@ -22,7 +22,7 @@ Use this meeting to confirm the workflows and capture business decisions. A succ
 2. On Worker POS, create a cash sale from the demo catalog; review the receipt, full/empty stock change, and recorded payment type.
 3. On Boss Inventory, edit a test SKU price; refresh Worker POS and confirm it shows the new price. Confirm a stale open cart is rejected and completed receipts retain their original price.
 4. Review supplier delivery, stock-take, analytics, and the Q4/yearly print and CSV reports.
-5. Demonstrate M-Pesa sandbox success and cancellation only if useful; explicitly confirm these simulations move no money.
+5. Demonstrate direct Paybill confirmation and owner reconciliation using a fictional reference.
 6. Record any defects, the client's acceptance, and an owner and due date for each unresolved decision.
 
 Use only demo records during the walkthrough. Do not enter actual customer information or conduct a real sale in the development database.
@@ -31,24 +31,24 @@ Use only demo records during the walkthrough. Do not enter actual customer infor
 
 - Approved refill and outright prices by brand and cylinder size.
 - Invoice requirements: legal business name, address, KRA PIN, VAT/tax treatment, invoice numbering, and whether receipts and invoices are distinct.
-- Payment methods beyond cash and M-Pesa, including how each payment will be verified and reconciled.
-- Refund, void, credit-sale, and cash-change rules.
+- Paybill display details, who checks the business receiving phone, and the worker deposit destination.
+- Refund and approved cash outflow rules.
 - Boss and Worker account list and who can manage prices, stock, and reports.
 - Hosting/domain, HTTPS, database backup owner and schedule, and who will test restoration.
-- When ready to revisit live M-Pesa: Paybill/Till shortcode, settlement destination, Safaricom production approval, and callback URL.
 
 ### Phase 5 exit conditions
 
 - Owner and Worker acceptance walkthrough is signed off, or all blockers have named owners and dates.
 - Production accounts, HTTPS hosting, SQLite persistence, backup, and restore are verified before launch.
-- Live M-Pesa remains disabled until the merchant and settlement decisions are confirmed and approved.
+- Manual Paybill confirmation and worker deposit review are signed off.
 
 ## Worker and owner acceptance walkthrough
 
 - [ ] Worker searches a client and registers a new client; duplicate Kenyan phone numbers are rejected.
 - [ ] Worker completes a mixed refill/outright cash order; physical full/empty balances and ledger match.
 - [ ] Worker clears a draft and verifies it has no stock/revenue effect.
-- [ ] Worker creates a local M-Pesa sandbox order, simulates success, then simulates cancellation on a second order; only success changes physical stock.
+- [ ] Worker records a direct Paybill sale and a cash deposit. Confirm an amount mismatch, reused Paybill reference and oversized deposit are rejected.
+- [ ] Boss reconciles a customer-side Paybill confirmation and verifies or disputes a worker cash deposit.
 - [ ] Boss logs supplier refill exchange and new-stock purchase; verify dual-balance deltas.
 - [ ] Boss counts all active SKUs, reviews variances, submits a stock-take, then checks the resulting audit and ledger.
 - [ ] Boss adds a brand with both sizes; it appears on Worker POS and is included in reports.
@@ -57,9 +57,8 @@ Use only demo records during the walkthrough. Do not enter actual customer infor
 - [ ] WORKER receives 403 from boss analytics, inventory, brand, and report API routes.
 - [ ] Verify health monitoring, database backup, and restore procedure before inviting the full team.
 
-## Live M-Pesa gate
+## Payment cutover
 
-- [ ] HUHI supplies the live Paybill/Till shortcode and confirms the settlement destination with the client.
-- [ ] Safaricom approves the Daraja app for that shortcode and supplies production credentials/passkey.
-- [ ] Configure the public HTTPS callback and verify callback/query behavior in the live environment.
-- [ ] Authorize and reconcile one small live transaction with the owner before enabling Worker checkout.
+- [ ] Confirm the existing merchant Paybill and separate worker deposit destination with HUHI.
+- [ ] Match any unresolved legacy STK orders against the merchant statement before retiring their stock reservations.
+- [ ] Agree how to account for any physical cash already held by workers at cutover.

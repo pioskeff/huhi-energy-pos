@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
+  const session = await getActiveSession();
   if (!session) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const { id } = await context.params;
   const sale = await db.sale.findFirst({ where: { id, ...(session.role === "WORKER" ? { workerId: session.id } : {}) }, include: { items: true } });

@@ -14,8 +14,21 @@ enum Role {
 
 enum PaymentMethod {
   MPESA_STK
+  MPESA_PAYBILL
   CASH
   CREDIT
+}
+
+enum PaybillSource {
+  BUSINESS
+  CUSTOMER
+}
+
+enum DepositStatus {
+  RECORDED
+  VERIFIED
+  DISPUTED
+  VOIDED
 }
 
 enum SaleStatus {
@@ -51,6 +64,9 @@ model User {
   movements    StockMovement[]
   priceChanges PriceChange[]
   settingsChanges BusinessSettingsChange[]
+  cashDeposits CashDeposit[]
+  depositReviews CashDepositReview[]
+  paybillReviews SalePayment[] @relation("PaybillReviewer")
   createdAt    DateTime        @default(now())
 }
 
@@ -124,11 +140,73 @@ model Sale {
   cancelReason  String?
   items         SaleItem[]
   mpesaLog      MpesaLog?
+  payment       SalePayment?
   createdAt     DateTime      @default(now())
   completedAt   DateTime?
 
   @@index([status, createdAt])
   @@index([workerId, createdAt])
+}
+
+model PaymentReference {
+  code    String       @id
+  payment SalePayment?
+  deposit CashDeposit?
+}
+
+model SalePayment {
+  saleId              String      @id
+  sale                Sale        @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  requestId           String      @unique
+  requestHash         String
+  amountMinor         Int
+  receivedMinor       Int
+  changeMinor         Int
+  referenceCode       String?     @unique
+  reference           PaymentReference? @relation(fields: [referenceCode], references: [code], onDelete: Restrict)
+  source              PaybillSource?
+  payerPhone          String?
+  notes               String?
+  reconciledAt        DateTime?
+  reconciledById      String?
+  reconciledBy        User?       @relation("PaybillReviewer", fields: [reconciledById], references: [id], onDelete: Restrict)
+  receiptSnapshot     Json
+}
+
+model CashDeposit {
+  id              String          @id @default(cuid())
+  referenceNo     String          @unique
+  requestId       String          @unique
+  requestHash     String
+  workerId        String
+  worker          User            @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  amountMinor     Int
+  destination     String
+  referenceCode   String          @unique
+  reference       PaymentReference @relation(fields: [referenceCode], references: [code], onDelete: Restrict)
+  depositedAt     DateTime
+  createdAt       DateTime        @default(now())
+  notes           String?
+  evidence        Bytes?
+  evidenceType    String?
+  status          DepositStatus   @default(RECORDED)
+  reviews         CashDepositReview[]
+
+  @@index([workerId, status])
+}
+
+model CashDepositReview {
+  id          String        @id @default(cuid())
+  depositId   String
+  deposit     CashDeposit   @relation(fields: [depositId], references: [id], onDelete: Restrict)
+  reviewerId  String
+  reviewer    User          @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  fromStatus  DepositStatus
+  toStatus    DepositStatus
+  reason      String?
+  createdAt   DateTime      @default(now())
+
+  @@index([depositId, createdAt])
 }
 
 model SaleItem {

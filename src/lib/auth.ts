@@ -65,3 +65,12 @@ export async function requireActiveOwner() {
     select: { id: true, name: true },
   });
 }
+
+export async function getActiveSession(): Promise<SessionUser | null> {
+  const session = await getSession();
+  if (!session) return null;
+  return db.user.findFirst({
+    where: { id: session.id, isActive: true },
+    select: { id: true, name: true, role: true },
+  });
+}

@@ -46,10 +46,9 @@ function bucketKey(period: Period, date: Date) {
 
 export async function getAnalytics(period: Period, now = new Date()) {
   const { start, end } = periodWindow(period, now);
-  const [sales, mpesaAttemptCount, mpesaSuccessCount] = await Promise.all([
+  const [sales, paybillPendingCount] = await Promise.all([
     db.sale.findMany({ where: { status: "COMPLETED", createdAt: { gte: start, lt: end } }, include: { items: { include: { product: { include: { brand: true } } } } }, orderBy: { createdAt: "asc" } }),
-    db.sale.count({ where: { paymentMethod: "MPESA_STK", status: { in: ["COMPLETED", "FAILED", "CANCELLED"] }, createdAt: { gte: start, lt: end } } }),
-    db.sale.count({ where: { paymentMethod: "MPESA_STK", status: "COMPLETED", createdAt: { gte: start, lt: end } } }),
+    db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, sale: { status: "COMPLETED", paymentMethod: "MPESA_PAYBILL", createdAt: { gte: start, lt: end } } } }),
   ]);
   const trend = bucketsFor(period, start);
   const brandMap = new Map<string, { revenue: number; volume: number }>();
@@ -77,8 +76,8 @@ export async function getAnalytics(period: Period, now = new Date()) {
   }
   const brands = [...brandMap.entries()].map(([name, values]) => ({ name, ...values, share: revenue ? values.revenue / revenue * 100 : 0 })).sort((a, b) => b.revenue - a.revenue);
   const brandWeights = [...weightMap.entries()].map(([brand, values]) => ({ brand, ...values }));
-  const mpesaSuccessRate = mpesaAttemptCount ? mpesaSuccessCount / mpesaAttemptCount * 100 : 0;
-  return { period, start: start.toISOString(), end: end.toISOString(), revenue, salesCount: sales.length, cylindersSold, refillVolume, outrightVolume, mpesaAttemptCount, mpesaSuccessCount, mpesaSuccessRate, brands, brandWeights, trend };
+  const paybillRevenue = sales.reduce((sum, sale) => sale.paymentMethod === "MPESA_PAYBILL" ? sum + sale.totalAmount : sum, 0);
+  return { period, start: start.toISOString(), end: end.toISOString(), revenue, salesCount: sales.length, cylindersSold, refillVolume, outrightVolume, paybillRevenue, paybillPendingCount, brands, brandWeights, trend };
 }
 
 export function assertPeriod(value: string | null): Period {

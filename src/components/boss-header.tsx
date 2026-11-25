@@ -6,6 +6,7 @@ const links = [
   { key: "dashboard", href: "/dashboard", label: "Dashboard" },
   { key: "inventory", href: "/dashboard/inventory", label: "Inventory" },
   { key: "reports", href: "/dashboard/reports", label: "Reports" },
+  { key: "payments", href: "/dashboard/payments", label: "Payments" },
   { key: "settings", href: "/dashboard/settings", label: "Settings" },
 ] as const;
 

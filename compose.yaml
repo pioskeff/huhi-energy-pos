@@ -10,7 +10,6 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET before starting}
       APP_URL: ${APP_URL:-http://localhost:3000}
       ALLOW_DEMO_LOGIN: "false"
-      DARAJA_ENV: sandbox
     volumes:
       - huhi-data:/data
 
