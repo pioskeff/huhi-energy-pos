@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AndroidInstall } from "@/components/android-install";
 import { DashboardTasks, MetricCards } from "@/components/dashboard-metrics";
 import { DateFilter } from "@/components/date-filter";
 import { WorkerHeader } from "@/components/worker-header";
@@ -53,6 +54,7 @@ export default async function WorkerDashboardPage({ searchParams }: { searchPara
         <Link className="secondary" href="/pos">Request a discount in POS</Link>
         {worker.canSendStaffResets && <Link className="secondary" href="/staff-recovery">Staff password recovery</Link>}
       </nav>
+      <AndroidInstall />
       <DateFilter action="/pos/home" period={period} filters={filters} allDates={false} invalid={!validated} />
       {period.pending && <p className="business-pending">Future dates in this period are pending.</p>}
       {period.from < period.effectiveEnd && <MetricCards entries={[

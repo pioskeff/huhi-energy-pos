@@ -309,6 +309,9 @@ async function release(t) {
     const manifest = await request("/manifest.webmanifest");
     assert.equal(manifest.display, "standalone");
     assert.equal(manifest.start_url, "/");
+    const workerScript = await request("/android-sw.js", { raw: true });
+    assert.match(workerScript.headers.get("cache-control"), /no-cache/);
+    assert.match(workerScript.headers.get("content-type"), /javascript/);
     for (const size of [192, 512]) {
       const entry = manifest.icons.find(icon => icon.sizes === `${size}x${size}`);
       const icon = Buffer.from(await (await request(entry.src, { raw: true })).arrayBuffer());

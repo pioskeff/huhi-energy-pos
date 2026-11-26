@@ -101,7 +101,8 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - [Phase 8 release and field acceptance](PHASE8_RELEASE.md) covers production setup, staff provisioning, tested backup and restore, the cash and Paybill walkthrough, and HUHI sign-off.
 - Build with Node.js 24 and run `npm run test:release` against the production bundle. The release suite uses a fresh temporary SQLite database and a mock mail provider.
 
-## Installable app (PWA)
+## Android installation and browser access
 
-- The `feature/installable-pwa` branch adds the HUHI app manifest, install icons, and a short branded opening animation. Supported browsers can install it from their browser menu and open it in a standalone window.
-- The app still connects to the central server for login, sales, and stock. Keep using HTTPS in deployment; offline sales and local phone databases are not enabled.
+- Open the hosted HTTPS URL in Chrome on Android. Use **Install HUHI POS** when offered, or use Chrome’s three-dot menu and choose **Install and create shortcut → Install**. Open HUHI POS from the Android home screen and sign in as Boss or Worker.
+- On a laptop or tablet, open the same URL in the browser. The Android home-screen installation and browser sessions share the server’s SQLite data and existing role permissions.
+- Login and transactions require a connection. The Android service worker supplies a reconnect screen when a full page cannot load and leaves API requests and submissions to the browser. It keeps no local sales or customer records.

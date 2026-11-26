@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { AndroidInstallProvider } from "@/components/android-install";
 import { LaunchIntro } from "@/components/launch-intro";
 import "./globals.css";
 
@@ -7,11 +8,6 @@ export const metadata: Metadata = {
   description: "HUHI Energy point of sale, cylinder inventory and reporting.",
   applicationName: "HUHI Energy POS",
   manifest: "/manifest.webmanifest",
-  appleWebApp: {
-    capable: true,
-    title: "HUHI Energy",
-    statusBarStyle: "default",
-  },
 };
 
 export const viewport: Viewport = {
@@ -19,5 +15,5 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}<LaunchIntro /></body></html>;
+  return <html lang="en"><body><AndroidInstallProvider>{children}</AndroidInstallProvider><LaunchIntro /></body></html>;
 }

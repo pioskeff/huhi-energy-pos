@@ -16,6 +16,16 @@
 .password-input input { min-width: 0; }
 .password-input button { flex-shrink: 0; }
 .forgot-link { display: inline-block; margin: 0 0 14px; }
+.android-install { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #f4f8f0; font-size: 13px; }
+.android-install > svg { flex-shrink: 0; color: #3a661b; }
+.android-install p { color: #475569; margin: 3px 0 0; }
+.android-install button { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+.login-box .android-install { flex-wrap: wrap; margin-top: 14px; }
+.login-box .android-install > div { flex: 1 1 185px; }
+@media (max-width: 520px) {
+  .android-install { flex-wrap: wrap; }
+  .android-install > div { flex: 1 1 185px; }
+}
 .demo-label { margin: 22px 0 10px; text-align: center; font-size: 12px; color: var(--muted); }
 .recovery-form { width: min(100%, 420px); }
 .recovery-form h1 { font-size: 28px; font-weight: 750; margin: 0 0 12px; }

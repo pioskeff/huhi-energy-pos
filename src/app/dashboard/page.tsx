@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AndroidInstall } from "@/components/android-install";
 import { BossHeader } from "@/components/boss-header";
 import { DashboardTasks, MetricCards, RevenueTrend } from "@/components/dashboard-metrics";
 import { DateFilter } from "@/components/date-filter";
@@ -38,6 +39,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <p className="subtle">{period.start}{period.end !== period.start && ` to ${period.end}`} · Africa/Nairobi</p></div>
         <Link className="secondary" href={reportHref}>Open business report</Link>
       </div>
+      <AndroidInstall />
       <DateFilter action="/dashboard" period={period} filters={filters} allDates={false} invalid={!validated} />
       {period.pending && <p className="business-pending">Future dates in this period are pending.</p>}
       {period.from < period.effectiveEnd && <MetricCards entries={[

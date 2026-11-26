@@ -64,7 +64,7 @@ After the restored copy is verified, set `HUHI_DATABASE_URL=file:/data/huhi-reco
 
 - [ ] HUHI confirms refill and outright prices, unit costs, opening counts, receipt details, and any separate invoice requirements.
 - [ ] HUHI confirms the merchant Paybill, receiving-phone access, cash deposit destination, authorized refunds and cash variance process.
-- [ ] Boss and Worker sign in on their actual devices. Install and open the PWA on the target Android and Windows browsers from the approved HTTPS origin.
+- [ ] Install HUHI POS on the Boss’s Android phone from the approved HTTPS address. Verify home-screen launch and sign-in before repeating the walkthrough on the Worker’s Android phone. Test browser access on laptops and tablets.
 - [ ] Worker completes a cash sale with change, a partial deposit and a manual Paybill sale in staging. Boss verifies the deposit and reconciles the customer-confirmed Paybill payment.
 - [ ] Boss approves a discount and a stock variance. Worker completes a counted day close and Boss checks carried cash and the A4 closing report.
 - [ ] Boss checks dashboard ranges and export totals, then confirms a branded receipt and business report on the intended printer.

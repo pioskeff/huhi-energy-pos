@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AndroidInstall } from "@/components/android-install";
 import { SHOW_INTRO_AFTER_LOGIN_EVENT, SHOW_INTRO_AFTER_LOGIN_KEY } from "@/lib/launch-intro";
 import { PasswordField } from "@/components/password-field";
 
@@ -38,6 +39,7 @@ export function LoginForm({ showDemo }: { showDemo: boolean }) {
     <Link className="table-link forgot-link" href="/forgot-password">Forgot password?</Link>
     {error && <p className="error" role="alert">{error}</p>}
     <button className="primary full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    <AndroidInstall />
     {showDemo && <><div className="demo-label">Local preview</div>
     <div className="demo-row">
       <button type="button" className="secondary" disabled={busy} onClick={() => void signIn({ role: "BOSS" }, "/api/auth/demo")}>Demo Boss</button>
