@@ -22,7 +22,7 @@ export default async function CustomersPage({ searchParams }: {
     select: { id: true, name: true, phone: true, location: true, clientType: true },
   });
   return <main className="shell">
-    <BossHeader name={owner.name} active="reports" />
+    <BossHeader name={owner.name} active="customers" />
     <section className="content">
       <div className="page-title-row"><h1 className="page-title">Customers</h1><Link className="secondary" href="/dashboard/reports#customers">Customer rankings</Link></div>
       <form className="business-filters" action="/dashboard/customers">

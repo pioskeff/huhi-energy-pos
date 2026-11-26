@@ -45,7 +45,7 @@ export default async function CustomerPage({ params, searchParams }: {
     net: sum.net + sale.net, discounts: sum.discounts + sale.discount, units: sum.units + sale.quantity, kg: sum.kg + sale.weight,
   }), { net: -refunds.reduce((sum, row) => sum + row.amountMinor, 0), discounts: 0, units: 0, kg: 0 });
   return <main className="shell">
-    <BossHeader name={owner.name} active="reports" />
+    <BossHeader name={owner.name} active="customers" />
     <section className="content business-report">
       <div className="page-title-row"><h1 className="page-title">{customer.name}</h1><div className="business-actions">
         {period && <Link className="secondary" href={`/dashboard/customers/${id}`}>Lifetime history</Link>}

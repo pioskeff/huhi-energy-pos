@@ -13,10 +13,10 @@ function secret() {
   return new TextEncoder().encode(secretValue);
 }
 
-export type SessionUser = { id: string; name: string; role: Role };
+export type SessionUser = { id: string; name: string; role: Role; canSendStaffResets: boolean };
 
-export async function createSession(user: SessionUser) {
-  const token = await new SignJWT({ name: user.name, role: user.role })
+export async function createSession(user: Pick<SessionUser, "id"> & { sessionVersion: number }) {
+  const token = await new SignJWT({ version: user.sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(user.id)
     .setIssuedAt()
@@ -41,14 +41,14 @@ export async function clearSession() {
 export async function getSession(): Promise<SessionUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, secret());
-    if (typeof payload.sub !== "string" || typeof payload.name !== "string" ||
-      (payload.role !== "BOSS" && payload.role !== "WORKER")) return null;
-    return { id: payload.sub, name: payload.name, role: payload.role };
-  } catch {
-    return null;
-  }
+  const verified = await jwtVerify(token, secret(), { algorithms: ["HS256"] }).catch(() => null);
+  if (typeof verified?.payload.sub !== "string") return null;
+  const version = verified.payload.version ?? 0;
+  if (typeof version !== "number" || !Number.isSafeInteger(version)) return null;
+  return db.user.findFirst({
+    where: { id: verified.payload.sub, isActive: true, sessionVersion: version },
+    select: { id: true, name: true, role: true, canSendStaffResets: true },
+  });
 }
 
 export async function requireRole(role: Role): Promise<SessionUser | null> {
@@ -57,20 +57,7 @@ export async function requireRole(role: Role): Promise<SessionUser | null> {
 }
 
 export async function requireActiveOwner() {
-  const session = await requireRole("BOSS");
-  if (!session) return null;
-
-  return db.user.findFirst({
-    where: { id: session.id, role: "BOSS", isActive: true },
-    select: { id: true, name: true },
-  });
+  return requireRole("BOSS");
 }
 
-export async function getActiveSession(): Promise<SessionUser | null> {
-  const session = await getSession();
-  if (!session) return null;
-  return db.user.findFirst({
-    where: { id: session.id, isActive: true },
-    select: { id: true, name: true, role: true },
-  });
-}
+export const getActiveSession = getSession;

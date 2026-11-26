@@ -4,5 +4,5 @@ import { getSession } from "@/lib/auth";
 export default async function Home() {
   const session = await getSession();
   if (!session) redirect("/login");
-  redirect(session.role === "BOSS" ? "/dashboard" : "/pos");
+  redirect(session.role === "BOSS" ? "/dashboard" : "/pos/home");
 }

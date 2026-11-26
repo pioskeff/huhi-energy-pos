@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
-import { BusinessReportFilters } from "@/components/business-report-filters";
+import { DateFilter } from "@/components/date-filter";
 import { BusinessReportTable } from "@/components/business-report-table";
 import { PrintButton } from "@/components/print-button";
 import { requireActiveOwner } from "@/lib/auth";
@@ -49,14 +49,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </div>
         <div className="report-actions business-actions">
           <Link href="/dashboard/customers" className="secondary">Customers</Link>
-          <Link href="/operations" className="secondary">Expenses &amp; refunds</Link>
+          <Link href={`/dashboard/expenses?${period.query}`} className="secondary">Expenses &amp; refunds</Link>
           <a href={`/api/reports/business.xlsx?${params}`} className="secondary">Download Excel</a>
           <PrintButton />
         </div>
       </div>
-      <BusinessReportFilters key={String(period.query)} type={period.type} date={period.query.get("date")!}
-        from={period.start} to={period.end} rank={rank} share={share} />
-      {!validated && <p className="error" role="alert">The dates were invalid. Showing today’s report.</p>}
+      <DateFilter action="/dashboard/reports" period={period} filters={filters} allDates={false} invalid={!validated} button="Run report">
+        <label className="form-label">Rank customers by<select name="rank" defaultValue={rank}>
+          <option value="revenue">Net revenue</option><option value="units">Cylinders</option><option value="kg">Kilograms</option>
+          <option value="orders">Purchase frequency</option><option value="profit">Gross profit</option>
+        </select></label>
+        <label className="form-label">Brand share by<select name="share" defaultValue={share}>
+          <option value="revenue">Net revenue</option><option value="units">Cylinders</option><option value="kg">Kilograms</option>
+        </select></label>
+      </DateFilter>
       {period.from <= period.now && <div className="stat-grid business-stats">
         {cards.map(card => <div className="card stat" key={card.label}>
           <div className="stat-label">{card.label}</div><div className="stat-value">{card.value}</div>

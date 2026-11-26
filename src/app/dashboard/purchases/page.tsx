@@ -1,17 +1,21 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
+import { DateFilter } from "@/components/date-filter";
 import { InventoryEntryForm } from "@/components/inventory-entry-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { entryLabels } from "@/lib/inventory-labels";
 import { formatMinor } from "@/lib/money";
+import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
 
-export default async function PurchasesPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+export default async function PurchasesPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
   const owner = await requireActiveOwner();
   if (!owner) redirect("/");
-  const page = readPage((await searchParams).page);
+  const filters = await searchParams;
+  const scope = recordDateFilter(filters);
+  const page = readPage(filters.page);
   const [products, entries] = await Promise.all([
     db.gasProduct.findMany({
       where: { brand: { isActive: true } },
@@ -19,6 +23,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.inventoryEntry.findMany({
+      where: { createdAt: scope.range },
       include: { recordedBy: { select: { name: true } }, lines: {
         include: { product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
       } },
@@ -28,13 +33,14 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   ]);
   return (
     <main className="shell">
-      <BossHeader name={owner.name} active="inventory" />
+      <BossHeader name={owner.name} active="purchases" />
       <section className="content cash-workspace">
         <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
         <div className="cash-layout">
           <InventoryEntryForm products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
           <section className="card cash-list">
             <h2>Entry history</h2>
+            <DateFilter action="/dashboard/purchases" period={scope.period} filters={filters} invalid={scope.invalid} />
             {!entries.length && <p className="subtle">No entries on this page.</p>}
             {entries.slice(0, RECORD_PAGE_SIZE).map(entry => {
               const acquisition = entry.type === "PURCHASE" || entry.type === "EXCHANGE";
@@ -57,7 +63,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
                 </article>
               );
             })}
-            <RecordPagination page={page} hasMore={entries.length > RECORD_PAGE_SIZE} href={next => `/dashboard/purchases?page=${next}`} />
+            <RecordPagination page={page} hasMore={entries.length > RECORD_PAGE_SIZE} href={next => dateHref("/dashboard/purchases", scope.params, { page: String(next) })} />
           </section>
         </div>
       </section>

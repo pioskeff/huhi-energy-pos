@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { Brand } from "@/components/brand";
+import { BossHeader } from "@/components/boss-header";
 import { DayStatus } from "@/components/day-status";
-import { LogoutButton } from "@/components/logout-button";
+import { WorkerHeader } from "@/components/worker-header";
 import { PosWorkspace, type RestoredDiscount } from "@/components/pos-workspace";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -45,7 +45,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }
   }
   return <main className="shell pos-shell">
-    <header className="topbar"><Brand /><div className="user-chip"><span>Delivery terminal</span><span className="avatar">{session.name.slice(0, 1).toUpperCase()}</span><strong className="worker-name">{session.name}</strong><LogoutButton /></div></header>
+    {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
     <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
     <PosWorkspace
       products={products}

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { BossHeader } from "@/components/boss-header";
 import { BusinessSettingsForm } from "@/components/business-settings-form";
 import { requireActiveOwner } from "@/lib/auth";
@@ -26,7 +27,7 @@ export default async function BusinessSettingsPage() {
     <main className="shell">
       <BossHeader name={owner.name} active="settings" />
       <section className="content">
-        <h1 className="page-title">Business settings</h1>
+        <div className="page-title-row"><h1 className="page-title">Business settings</h1><Link className="secondary" href="/staff-recovery">Staff password recovery</Link></div>
         <BusinessSettingsForm initial={settings} />
       </section>
     </main>

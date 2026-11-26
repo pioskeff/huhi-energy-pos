@@ -90,6 +90,12 @@ model User {
   passwordHash String
   role         Role            @default(WORKER)
   isActive     Boolean         @default(true)
+  sessionVersion Int          @default(0)
+  canSendStaffResets Boolean  @default(false)
+  passwordResets PasswordReset[] @relation("PasswordResetAccount")
+  issuedResets PasswordReset[] @relation("PasswordResetIssuer")
+  staffRecoveryChanges StaffRecoveryChange[] @relation("RecoveryAccount")
+  grantedRecoveryChanges StaffRecoveryChange[] @relation("RecoveryOwner")
   sales        Sale[]
   stockTakes   StockTake[]
   movements    StockMovement[]
@@ -112,6 +118,41 @@ model User {
   cashOutflows CashOutflow[] @relation("OutflowCashier")
   approvedOutflows CashOutflow[] @relation("OutflowApprover")
   createdAt    DateTime        @default(now())
+}
+
+model PasswordReset {
+  tokenHash     String    @id
+  userId        String
+  user          User      @relation("PasswordResetAccount", fields: [userId], references: [id], onDelete: Restrict)
+  issuedById    String?
+  issuedBy      User?     @relation("PasswordResetIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  version       Int
+  createdAt     DateTime  @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+
+  @@index([userId, createdAt])
+}
+
+model RecoveryRateLimit {
+  key         String   @id
+  attempts    Int
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
+
+model StaffRecoveryChange {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation("RecoveryAccount", fields: [userId], references: [id], onDelete: Restrict)
+  ownerId    String
+  owner      User     @relation("RecoveryOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  enabled    Boolean
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model BusinessSettings {

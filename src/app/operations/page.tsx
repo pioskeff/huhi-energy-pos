@@ -3,23 +3,28 @@ import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { CashVarianceReview } from "@/components/cash-variance-review";
 import { DayCashBreakdown, DayStockMovements } from "@/components/day-breakdown";
+import { DateFilter } from "@/components/date-filter";
 import { OperationsCashForm } from "@/components/operations-cash-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { StockCountForm } from "@/components/stock-count-form";
+import { WorkerHeader } from "@/components/worker-header";
 import { MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { nairobiDateCode } from "@/lib/business-time";
 import { dayCashSummary, dayMovements } from "@/lib/day-summary";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
+import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
 
 const stamp = (date: Date) => date.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" });
 
-export default async function OperationsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+export default async function OperationsPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
   const user = await getActiveSession();
   if (!user) redirect("/login");
   const owner = user.role === "BOSS";
-  const page = readPage((await searchParams).page);
+  const filters = await searchParams;
+  const scope = recordDateFilter(filters);
+  const page = readPage(filters.page);
   const [active, today, products, days, issues, openStock, openPaybill] = await Promise.all([
     db.businessDay.findUnique({
       where: { activeYard: MAIN_YARD },
@@ -35,7 +40,10 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.businessDay.findMany({
-      where: { closedAt: { not: null } }, orderBy: { openedAt: "desc" },
+      where: { closedAt: { not: null }, ...(scope.period ? {
+        dayKey: { gte: scope.period.start.replaceAll("-", ""), lte: scope.period.end.replaceAll("-", "") },
+        openedAt: { lt: scope.period.effectiveEnd },
+      } : {}) }, orderBy: [{ openedAt: "desc" }, { id: "desc" }],
       select: { id: true, referenceNo: true, openedAt: true, closedAt: true, exceptionNote: true },
       skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
     }),
@@ -59,7 +67,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
 
   return (
     <main className="shell">
-      {owner && <BossHeader name={user.name} active="operations" />}
+      {owner ? <BossHeader name={user.name} active="operations" /> : <WorkerHeader name={user.name} active="/operations" />}
       <div className="content cash-workspace">
       <div className="page-title-row"><h1 className="page-title">Daily operations</h1><Link className="secondary" href={owner ? "/dashboard" : "/pos"}>Back to workspace</Link></div>
       <section className="card cash-list">
@@ -82,7 +90,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           </table></div></details>
           <DayStockMovements rows={movements} />
         </section>
-        <div className="cash-layout">
+        <div className="cash-layout" id="closing-cash">
           <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
           <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />
         </div>
@@ -99,17 +107,18 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           </article>
         )) : <p className="subtle">No unresolved cash discrepancies.</p>}
       </section>
-      </div>
       <section className="card cash-list">
         <h2>Closing reports</h2>
+        <DateFilter action="/operations" period={scope.period} filters={filters} invalid={scope.invalid} />
         {days.length ? days.slice(0, RECORD_PAGE_SIZE).map(day => (
           <article className="cash-record" key={day.id}>
             <Link className="table-link" href={`/operations/${day.id}`}>{day.referenceNo}</Link> · {stamp(day.openedAt)}
             {day.exceptionNote && <p>Closed with an exception</p>}
           </article>
         )) : <p className="subtle">No closing reports on this page.</p>}
-        <RecordPagination page={page} hasMore={days.length > RECORD_PAGE_SIZE} href={next => `/operations?page=${next}`} />
+        <RecordPagination page={page} hasMore={days.length > RECORD_PAGE_SIZE} href={next => dateHref("/operations", scope.params, { page: String(next) })} />
       </section>
+      </div>
     </main>
   );
 }

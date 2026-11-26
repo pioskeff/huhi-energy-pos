@@ -79,6 +79,7 @@ export function InventoryWorkspace() {
         <div><h1 className="page-title">Cylinder inventory</h1><p className="subtle">Main yard · Stock by brand and size</p></div>
         <div className="inventory-actions">
           <Link className="secondary" href="/stock-counts">Stock counts{data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
+          <Link className="secondary" href="/dashboard/inventory/movements">Stock movement history</Link>
           <Link className="primary" href="/dashboard/purchases">Purchases and stock entries</Link>
         </div>
       </div>

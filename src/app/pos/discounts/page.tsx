@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DiscountRecord, discountRecordSelect } from "@/components/discount-record";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { WorkerHeader } from "@/components/worker-header";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 
@@ -14,7 +15,9 @@ export default async function MyDiscountsPage({ searchParams }: { searchParams: 
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
   });
   return (
-    <main className="content cash-workspace">
+    <main className="shell">
+      {user.role === "WORKER" && <WorkerHeader name={user.name} active="/pos/discounts" />}
+      <div className="content cash-workspace">
       <div className="page-title-row"><h1 className="page-title">My discount requests</h1><Link className="secondary" href="/pos">Back to POS</Link></div>
       <section className="card cash-list">
         {records.length ? records.slice(0, RECORD_PAGE_SIZE).map(record => (
@@ -25,6 +28,7 @@ export default async function MyDiscountsPage({ searchParams }: { searchParams: 
         )) : <p className="subtle">No discount requests yet.</p>}
         <RecordPagination page={page} hasMore={records.length > RECORD_PAGE_SIZE} href={next => `/pos/discounts?page=${next}`} />
       </section>
+      </div>
     </main>
   );
 }

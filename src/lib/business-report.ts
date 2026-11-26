@@ -39,7 +39,7 @@ export function reportSelections(filters: { rank?: unknown; share?: unknown }) {
   return { rank: reportOption(rankingMetrics, filters.rank), share: reportOption(brandMetrics, filters.share) };
 }
 
-export async function loadBusinessReport(period: ReportPeriod, selection: ReturnType<typeof reportSelections>) {
+export async function loadBusinessReport(period: ReportPeriod, selection: ReturnType<typeof reportSelections>, overview = false) {
   const { from, effectiveEnd: end } = period;
   const range = { gte: from, lt: end };
   const endKey = period.end.replaceAll("-", "");
@@ -58,7 +58,7 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
         include: { client, payment, worker: { select: { name: true } }, items: { include: { product }, orderBy: { id: "asc" } } },
         orderBy: [...chronological],
       }),
-      tx.inventoryEntry.findMany({
+      overview ? [] : tx.inventoryEntry.findMany({
         where: { createdAt: range, type: { in: ["PURCHASE", "EXCHANGE"] } },
         include: { lines: { include: { product }, orderBy: { id: "asc" } } }, orderBy: [...chronological],
       }),
@@ -78,22 +78,22 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
         } },
         orderBy: [...chronological],
       }),
-      tx.gasProduct.findMany({
+      overview ? [] : tx.gasProduct.findMany({
         include: { brand: { select: { name: true } } },
         orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
       }),
-      tx.stockMovement.findMany({ where: { createdAt: { gte: from } }, orderBy: [...chronological] }),
-      tx.stockTake.findMany({
+      overview ? [] : tx.stockMovement.findMany({ where: { createdAt: { gte: from } }, orderBy: [...chronological] }),
+      overview ? [] : tx.stockTake.findMany({
         where: { createdAt: range, items: { some: { OR: [{ varianceFull: { not: 0 } }, { varianceEmpty: { not: 0 } }] } } },
         include: { items: { include: { product } }, user: { select: { name: true } }, openingFor: { select: { referenceNo: true } },
           closingFor: { select: { referenceNo: true } } }, orderBy: [...chronological],
       }),
-      tx.businessDay.findMany({
+      overview ? [] : tx.businessDay.findMany({
         where: { dayKey: { gte: startKey, lte: endKey }, openedAt: { lt: end } },
         include: { opening: { select: { auditCode: true } }, closing: { select: { auditCode: true } },
           openedBy: { select: { name: true } }, closedBy: { select: { name: true } } }, orderBy: { dayKey: "asc" },
       }),
-      tx.cashVariance.findMany({
+      overview ? [] : tx.cashVariance.findMany({
         where: { createdAt: range },
         include: { worker: { select: { name: true } }, day: { select: { referenceNo: true } } },
         orderBy: [...chronological],
@@ -154,6 +154,14 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
   }
 
   let gross = 0;
+  const trend = new Map<string, number>();
+  const span = (period.until.getTime() - from.getTime()) / 86_400_000;
+  const trendLabelLength = span > 730 ? 4 : span > 31 ? 7 : 10;
+  function recordNet(date: Date, amount: number) {
+    if (!overview) return;
+    const label = dateField(date).slice(0, trendLabelLength);
+    trend.set(label, (trend.get(label) ?? 0) + amount);
+  }
   let refillUnits = 0;
   let outrightUnits = 0;
   const paymentGroups = new Map<string, { amount: number; count: number; pending: number; pendingAmount: number }>();
@@ -162,6 +170,7 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
     const discount = sale.items.reduce((sum, line) => sum + line.discountMinor, 0);
     const original = sale.items.length ? sale.items.reduce((sum, line) => sum + line.subtotal * 100, 0) : sale.totalAmount * 100;
     gross += original;
+    recordNet(sale.completedAt ?? sale.createdAt, original - discount);
     const customer = customerFor(sale.client);
     overall.orders++;
     customer.orders++;
@@ -208,6 +217,7 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
     if (outflow.kind === "EXPENSE") expenses += outflow.amountMinor;
     if (outflow.kind === "REFUND" && !outflow.refundSale) unlinkedRefunds += outflow.amountMinor;
     if (outflow.kind === "REFUND" && outflow.refundSale) {
+      recordNet(outflow.createdAt, -outflow.amountMinor);
       const sale = outflow.refundSale;
       for (const row of [overall, customerFor(sale.client)]) {
         row.refunds += outflow.amountMinor;
@@ -306,6 +316,20 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
   }));
   const posted = depositRows.filter(row => row.status !== "VOIDED");
   const paybill = paymentGroups.get("MPESA_PAYBILL");
+  const insights = {
+    net: overall.revenue, grossProfit, operatingProfit, units: overall.units, kg: overall.kg, costBasis: quality(overall),
+    orders: overall.orders, discount: overall.discount, cash: paymentGroups.get("CASH")?.amount ?? 0,
+    paybill: paybill?.amount ?? 0, awaitingPaybill: paybill?.pending ?? 0,
+    deposits: posted.reduce((sum, row) => sum + row.amountMinor, 0),
+  };
+  const summary = {
+    topCustomers: ranked.slice(0, 5).map(({ id, name, revenue }) => ({ id, name, revenue })),
+    topBrands: brandRows.slice(0, 5).map(({ name, revenue, units }) => ({ name, revenue, units })),
+    trend: [...trend.entries()].sort(([a], [b]) => a.localeCompare(b)),
+    cashiers: reportStarted ? data.balances.map(row => ({
+      id: row.id, name: row.name, outstanding: Number(row.collected) - Number(row.deposited) - Number(row.outflow),
+    })) : [],
+  };
   const tables: ReportTable[] = [
     { id: "financial", title: "Financial summary", headers: ["Measure", "Value", "Basis"], rows: [
       ["Completed sales", overall.orders], ["Refill cylinders sold", refillUnits], ["Outright cylinders sold", outrightUnits], ["LPG kilograms sold", overall.kg],
@@ -369,8 +393,7 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
   return {
     businessName: data.settings?.businessName ?? "HUHI Energy",
     contact: data.settings?.receiptContact, address: data.settings?.receiptAddress,
-    insights: { net: overall.revenue, grossProfit, operatingProfit, units: overall.units, kg: overall.kg, costBasis: quality(overall),
-      awaitingPaybill: paybill?.pending ?? 0, deposits: posted.reduce((sum, row) => sum + row.amountMinor, 0) },
+    insights, summary,
     shares, tables: reportStarted ? tables : tables.map(table => table.id === "sessions" ? table : { ...table, rows: [] }),
   };
 }

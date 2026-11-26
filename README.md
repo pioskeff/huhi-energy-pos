@@ -83,6 +83,13 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - COGS uses the costs saved on completed sale lines. Sample costs are labeled. Missing costs leave profitability unavailable and the known cost subtotal visible. Purchases and additional acquisition costs have their own section.
 - Open **Customers** from Reports for the searchable directory and lifetime purchase and refund history. Report rankings open profiles within the selected date range. The brand chart shows internal share by net revenue, cylinders, or kilograms.
 
+### V2.1 Phase 7 dashboards, calendar and account recovery
+
+- The owner dashboard uses the same financial calculations as **Reports**. Operational queues and current stock stay live, while the sales cards, rankings and cashier balances use the selected period. Workers sign in to **Worker dashboard** and can open the POS, deposits, daily operations, counts, their discount requests and their own sale history.
+- The shared Nairobi date picker offers shortcuts, direct date entry, month and year selection, and custom ranges. It is available in dashboards, reports, sales, payments and deposits, purchases, expenses, stock movements and counts, and closing reports.
+- **Forgot password?** sends a reset link to the registered email. Owners can email workers a link from **Settings → Staff password recovery** and grant named workers this one permission. Permission changes and assisted requests are recorded. Links expire after 30 minutes, are single use, and successful resets revoke prior sessions.
+- To enable delivery, set `APP_URL` to the public HTTPS app origin and set `RESEND_API_KEY` and `RESET_MAIL_FROM` using a verified Resend sender. Keep the API key on the server. Leave demo sign-in disabled outside local development.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.

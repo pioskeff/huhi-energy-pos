@@ -12,6 +12,29 @@
 .business-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 14px 0 22px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .business-filters .form-label { margin: 0; min-width: min(135px, 100%); }
 .business-filters input { min-width: 135px; min-height: 47px; }
+.password-input { display: flex; align-items: stretch; gap: 8px; }
+.password-input input { min-width: 0; }
+.password-input button { flex-shrink: 0; }
+.forgot-link { display: inline-block; margin: 0 0 14px; }
+.demo-label { margin: 22px 0 10px; text-align: center; font-size: 12px; color: var(--muted); }
+.recovery-form { width: min(100%, 420px); }
+.recovery-form h1 { font-size: 28px; font-weight: 750; margin: 0 0 12px; }
+.recovery-links, .staff-recovery-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.recovery-links { justify-content: space-between; margin-top: 18px; }
+.staff-recovery-actions { margin-top: 8px; }
+.workspace-topbar.boss-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; height: auto; padding-block: 12px 8px; }
+.workspace-topbar .boss-nav { grid-column: 1 / -1; grid-row: 2; margin: 0; min-width: 0; flex-wrap: wrap; }
+.workspace-topbar .user-chip { grid-column: 2; grid-row: 1; }
+.phase7-metrics.stat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); margin: 16px 0; }
+.phase7-metrics .stat-value { overflow-wrap: anywhere; }
+.phase7-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 375px), 1fr)); }
+.dashboard-list ul { margin: 0; list-style: none; padding: 0; }
+.dashboard-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.dashboard-list li:last-child { border-bottom: 0; }
+.dashboard-list li strong { font-size: 13px; }
+.dashboard-list .dashboard-trend li { display: grid; grid-template-columns: minmax(45px, auto) minmax(32px, 1fr) auto; }
+.phase7-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.phase7-actions a, .phase7-action { display: inline-flex; align-items: center; text-decoration: none; }
 .business-stats .stat { min-width: 0; }
 .business-stats .stat-value { overflow-wrap: anywhere; }
 .business-pending { border-left: 3px solid #bf7626; padding-left: 10px; color: #7c4915; }

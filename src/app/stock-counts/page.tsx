@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BossHeader } from "@/components/boss-header";
+import { DateFilter } from "@/components/date-filter";
 import { StockCountForm } from "@/components/stock-count-form";
 import { StockCountReview } from "@/components/stock-count-review";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { WorkerHeader } from "@/components/worker-header";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
+import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
 
 const statuses = { MATCHED: "Matched", PENDING: "Awaiting review", APPROVED: "Adjusted", REJECTED: "Rejected" };
 const sign = (value: number) => value > 0 ? `+${value}` : String(value);
 const stamp = (date: Date) => date.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" });
 
-export default async function StockCountsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[]; view?: string | string[] }> }) {
+export default async function StockCountsPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
   const user = await getActiveSession();
   if (!user) redirect("/login");
   const owner = user.role === "BOSS";
   const query = await searchParams;
+  const scope = recordDateFilter(query);
   const page = readPage(query.page);
   const pending = owner && query.view === "pending";
   const [products, audits] = await Promise.all([
@@ -25,7 +30,7 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.stockTake.findMany({
-      where: { ...(owner ? {} : { conductedBy: user.id }), ...(pending ? { status: "PENDING" } : {}) },
+      where: { ...(owner ? {} : { conductedBy: user.id }), ...(pending ? { status: "PENDING" } : {}), createdAt: scope.range },
       include: { user: { select: { name: true } }, reviewedBy: { select: { name: true } }, items: {
         include: { product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
       } },
@@ -34,7 +39,9 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
     }),
   ]);
   return (
-    <main className="content cash-workspace">
+    <main className="shell">
+      {owner ? <BossHeader name={user.name} active="inventory" /> : <WorkerHeader name={user.name} active="/stock-counts" />}
+      <div className="content cash-workspace">
       <div className="page-title-row">
         <h1 className="page-title">Stock counts</h1>
         <Link className="secondary" href={owner ? "/dashboard/inventory" : "/pos"}>Back to {owner ? "inventory" : "POS"}</Link>
@@ -42,9 +49,10 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
       <StockCountForm products={products.map(({ brand, sizeKg, ...counts }) => ({ ...counts, label: `${brand.name} ${sizeKg} kg` }))} />
       <section className="card cash-list">
         <h2>{owner ? "Count history and variances" : "My submitted counts"}</h2>
+        <DateFilter action="/stock-counts" period={scope.period} filters={query} invalid={scope.invalid} keep={["view"]} />
         {owner && <nav className="payment-filters" aria-label="Count history">
-          <Link href="/stock-counts" aria-current={!pending ? "page" : undefined}>All counts</Link>
-          <Link href="/stock-counts?view=pending" aria-current={pending ? "page" : undefined}>Awaiting review</Link>
+          <Link href={dateHref("/stock-counts", scope.params)} aria-current={!pending ? "page" : undefined}>All counts</Link>
+          <Link href={dateHref("/stock-counts", scope.params, { view: "pending" })} aria-current={pending ? "page" : undefined}>Awaiting review</Link>
         </nav>}
         {!audits.length && <p className="subtle">No counts on this page.</p>}
         {audits.slice(0, RECORD_PAGE_SIZE).map(audit => (
@@ -70,8 +78,9 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
             {owner && audit.status === "PENDING" && <StockCountReview id={audit.id} />}
           </article>
         ))}
-        <RecordPagination page={page} hasMore={audits.length > RECORD_PAGE_SIZE} href={next => `/stock-counts?page=${next}${pending ? "&view=pending" : ""}`} />
+        <RecordPagination page={page} hasMore={audits.length > RECORD_PAGE_SIZE} href={next => dateHref("/stock-counts", scope.params, { page: String(next), view: pending ? "pending" : "" })} />
       </section>
+      </div>
     </main>
   );
 }

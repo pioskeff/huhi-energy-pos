@@ -10,6 +10,6 @@ export async function POST(request: Request) {
   }
   const user = await db.user.findFirst({ where: { role, isActive: true }, orderBy: { createdAt: "asc" } });
   if (!user) return NextResponse.json({ error: "Run the database seed before using demo sign-in." }, { status: 503 });
-  await createSession({ id: user.id, name: user.name, role: user.role });
-  return NextResponse.json({ redirectTo: role === "BOSS" ? "/dashboard" : "/pos" });
+  await createSession(user);
+  return NextResponse.json({ redirectTo: role === "BOSS" ? "/dashboard" : "/pos/home" });
 }

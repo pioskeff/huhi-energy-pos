@@ -17,6 +17,6 @@ export async function POST(request: Request) {
   if (!user || !user.isActive || !(await compare(parsed.data.password, user.passwordHash))) {
     return NextResponse.json({ error: "The sign-in details were not recognized." }, { status: 401 });
   }
-  await createSession({ id: user.id, name: user.name, role: user.role });
-  return NextResponse.json({ role: user.role, redirectTo: user.role === "BOSS" ? "/dashboard" : "/pos" });
+  await createSession(user);
+  return NextResponse.json({ role: user.role, redirectTo: user.role === "BOSS" ? "/dashboard" : "/pos/home" });
 }
