@@ -1,0 +1,23 @@
+services:
+  huhi-pos:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      huhi-pos:
+        condition: service_healthy
+    environment:
+      APP_URL: ${APP_URL:?Set APP_URL to the public HTTPS origin}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -103,6 +103,8 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 
 ## Android installation and browser access
 
+- [Android HTTPS pilot](PWA_PILOT.md) covers the pilot host, HTTPS checks, and the device walkthrough.
+
 - Open the hosted HTTPS URL in Chrome on Android. Use **Install HUHI POS** when offered, or use Chrome’s three-dot menu and choose **Install and create shortcut → Install**. Open HUHI POS from the Android home screen and sign in as Boss or Worker.
 - On a laptop or tablet, open the same URL in the browser. The Android home-screen installation and browser sessions share the server’s SQLite data and existing role permissions.
 - On a phone, checkout keeps the amount due and completion controls in view while payment fields scroll. Cash supports an exact-amount shortcut, and Paybill still requires the received amount and transaction reference. Owner reports show totals before filters and support sideways scrolling through report sections.

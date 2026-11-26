@@ -1,0 +1,3 @@
+{$APP_URL} {
+	reverse_proxy huhi-pos:3000
+}
