@@ -197,9 +197,18 @@ async function release(t) {
       ...checkout(items, { method: "CASH", receivedMinor: 600000 }, [{ productId: thirteen.id, quantity: 1 }]),
       discount: { id: approved.id, version: approved.version },
     };
+    const checkoutStatus = `/api/sales/checkout?requestId=${cash.requestId}`;
+    await request(checkoutStatus, { status: 401 });
+    await request("/api/sales/checkout?requestId=invalid", { as: "worker", status: 400 });
+    assert.deepEqual(await request(checkoutStatus, { as: "worker" }), { sale: null });
     await request("/api/sales/checkout", { as: "worker", body: { ...cash, items: [line(six, "REFILL_SWAP"), items[1]] }, status: 409 });
     await request("/api/sales/checkout", { as: "worker", body: { ...cash, payment: { method: "CASH", receivedMinor: 1 } }, status: 400 });
     ({ sale: cashSale } = await request("/api/sales/checkout", { as: "worker", body: cash, status: 201 }));
+    const recovery = await request(checkoutStatus, { as: "worker", raw: true });
+    assert.match(recovery.headers.get("cache-control"), /private, no-store/);
+    assert.deepEqual(await recovery.json(), { sale: cashSale });
+    assert.deepEqual(await request(checkoutStatus, { as: "other" }), { sale: null });
+    assert.deepEqual(await request(checkoutStatus, { as: "owner" }), { sale: null });
     assert.deepEqual((await request("/api/sales/checkout", { as: "worker", body: cash })).sale, cashSale);
     await request("/api/sales/checkout", { as: "worker", body: { ...cash, requestId: randomUUID() }, status: 409 });
     await request(`/api/sales/${cashSale.id}/status`, { as: "other", status: 404 });

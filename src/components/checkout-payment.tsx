@@ -1,17 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useOnline } from "@/components/connection-notice";
 import { formatMinor, parseKes } from "@/lib/money";
+import { clearCheckoutId, readCheckoutId, saveCheckoutId } from "@/lib/pos-draft";
 import type { SaleOrder } from "@/lib/sale-order";
 
-export function CheckoutPayment({ order, totalMinor, paybill, discount, returnProducts, onClose, onComplete }: {
+export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, paybill, discount, returnProducts, onClose, onComplete, onPending }: {
+  accountId: string;
+  recoveryId: string | null;
   order: SaleOrder;
   totalMinor: number;
   paybill: { number: string; account: string };
   discount?: { id: string; version: number; amountMinor: number };
   returnProducts: { id: string; label: string }[];
   onClose: () => void;
-  onComplete: (sale: { id: string; receiptNo: string }) => void;
+  onComplete: (sale: { id: string; receiptNo: string }, requestId: string) => void;
+  onPending: (requestId: string, message?: string) => void;
 }) {
   const [method, setMethod] = useState<"CASH" | "MPESA_PAYBILL">("CASH");
   const [amount, setAmount] = useState("");
@@ -27,7 +32,8 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
   const [error, setError] = useState("");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const attempt = useRef<string | null>(null);
+  const attempt = useRef<{ requestId: string; body: string } | null>(null);
+  const online = useOnline();
   const receivedMinor = parseKes(amount);
   const validAmount = receivedMinor !== null && (method === "CASH" ? receivedMinor >= totalMinor : receivedMinor === totalMinor);
   const isPaybill = method === "MPESA_PAYBILL";
@@ -56,36 +62,61 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())) return;
+    if (!navigator.onLine || busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())) return;
     const payment = isPaybill
       ? { method, receivedMinor, referenceCode, source, payerPhone, notes }
       : { method, receivedMinor };
-    const payload = attempt.current ?? JSON.stringify({
-      ...order, requestId: crypto.randomUUID(), payment,
-      ...(refills ? { emptyReturns: returnMode === "none" ? [] : returned } : {}),
-      ...(discount ? { discount: { id: discount.id, version: discount.version } } : {}),
-    });
-    attempt.current = payload;
     setBusy(true);
     setError("");
-    try {
-      const response = await fetch("/api/sales/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      });
-      const result = await response.json();
-      if (response.ok && result.sale) {
-        onComplete(result.sale);
+    async function record() {
+      if (!navigator.onLine) return;
+      const storedId = readCheckoutId(accountId);
+      const knownId = attempt.current?.requestId ?? recoveryId;
+      if (storedId && storedId !== knownId) {
+        onPending(storedId);
         return;
       }
-      if (response.status >= 500 || response.ok) throw new Error("Unconfirmed checkout");
-      attempt.current = null;
-      setRetryOnly(false);
-      setError(result.error ?? "Could not record the sale.");
-    } catch {
-      setRetryOnly(true);
-      setError("The sale status is uncertain. Retry this checkout to recover its result.");
+      const requestId = knownId ?? crypto.randomUUID();
+      const body = attempt.current?.body ?? JSON.stringify({
+        ...order, requestId, payment,
+        ...(refills ? { emptyReturns: returnMode === "none" ? [] : returned } : {}),
+        ...(discount ? { discount: { id: discount.id, version: discount.version } } : {}),
+      });
+      attempt.current = { requestId, body };
+      const saved = saveCheckoutId(accountId, requestId);
+      try {
+        const response = await fetch("/api/sales/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Checkout-Account": accountId },
+          body,
+          signal: AbortSignal.timeout(20_000),
+        });
+        const result = await response.json();
+        if (response.ok && result.sale) {
+          onComplete(result.sale, requestId);
+          return;
+        }
+        if (response.ok || response.status >= 500 || [408, 425, 429].includes(response.status)) throw new Error("Unconfirmed checkout");
+        const message = result.error ?? "Could not record the sale.";
+        if (knownId && saved) {
+          onPending(requestId, message);
+          return;
+        }
+        clearCheckoutId(accountId, requestId);
+        attempt.current = null;
+        setRetryOnly(false);
+        setError(message);
+      } catch {
+        setRetryOnly(true);
+        setError(saved
+          ? "The sale status is uncertain. Reconnect and retry this checkout. If you reopen the POS, check for the receipt first."
+          : "The sale status is uncertain. Keep this screen open and retry when you reconnect.");
+      }
+    }
+    try {
+      // Serialize submissions for the same signed-in account across browser tabs.
+      if (navigator.locks) await navigator.locks.request(`huhi:pos:checkout:${accountId}`, record);
+      else await record();
     } finally {
       setBusy(false);
     }
@@ -180,11 +211,12 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
             {isPaybill ? "I checked the M-Pesa confirmation." : "I received the cash."}
           </label>
         </fieldset>
+        {!online && <p role="status" className="connection-notice">You’re offline. Reconnect to submit this checkout.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         </div>
         <div className="checkout-dialog-actions">
           <button type="button" className="secondary" onClick={onClose} disabled={busy || retryOnly}>Back</button>
-          <button type="submit" className="primary" disabled={busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())}>
+          <button type="submit" className="primary" disabled={!online || busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())}>
             {busy ? "Recording…" : retryOnly ? "Retry checkout" : "Complete sale"}
           </button>
         </div>

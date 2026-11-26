@@ -48,6 +48,8 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
     <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
     <PosWorkspace
+      key={session.id}
+      accountId={session.id}
       products={products}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
       canApprove={session.role === "BOSS"}

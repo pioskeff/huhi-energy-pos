@@ -38,9 +38,26 @@ function receiptCode() {
   return `HUHI-${date}-${randomBytes(5).toString("hex").toUpperCase()}`;
 }
 
+export async function GET(request: Request) {
+  const headers = { "Cache-Control": "private, no-store" };
+  const session = await getActiveSession();
+  if (!session) return NextResponse.json({ error: "Sign in required." }, { status: 401, headers });
+  const parsed = z.uuid().safeParse(new URL(request.url).searchParams.get("requestId"));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid checkout ID." }, { status: 400, headers });
+  const saved = await db.salePayment.findFirst({
+    where: { requestId: parsed.data, sale: { workerId: session.id } },
+    select: { sale: { select: { id: true, receiptNo: true } } },
+  });
+  return NextResponse.json({ sale: saved?.sale ?? null }, { headers });
+}
+
 export async function POST(request: Request) {
   const session = await getActiveSession();
   if (!session) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  const accountId = request.headers.get("X-Checkout-Account");
+  if (accountId && accountId !== session.id) {
+    return NextResponse.json({ error: "The signed-in account changed. Reopen the POS under the original account." }, { status: 403 });
+  }
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the customer, order items, and payment details." }, { status: 400 });
   const { requestId, clientId, items, payment, discount, emptyReturns } = parsed.data;

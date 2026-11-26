@@ -5,8 +5,10 @@ import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckoutPayment } from "@/components/checkout-payment";
+import { useOnline } from "@/components/connection-notice";
 import { DiscountRequestForm } from "@/components/discount-request-form";
 import { formatMinor } from "@/lib/money";
+import { clearCheckoutId, readCart, readCheckoutId, saveCart } from "@/lib/pos-draft";
 import type { DiscountQuote } from "@/lib/discounts";
 import type { SaleOrder } from "@/lib/sale-order";
 import { Search, UserRoundPlus, Trash2, Minus, Plus, ShoppingBag, X, ReceiptText, History } from "lucide-react";
@@ -14,14 +16,15 @@ import { Search, UserRoundPlus, Trash2, Minus, Plus, ShoppingBag, X, ReceiptText
 type Product = { id: string; sizeKg: number; refillPrice: number; outrightPrice: number; fullQty: number; reservedQty: number; emptyQty: number; brand: { id: string; name: string; colorHex: string } };
 type Client = { id: string; name: string; phone: string; location: string | null; clientType: string };
 type CartLine = { key: string; product: Product; itemType: "REFILL_SWAP" | "OUTRIGHT_PURCHASE"; quantity: number; unitPrice: number };
+type SaleReceipt = { id: string; receiptNo: string };
 type Receipt = { id: string; receiptNo: string; totalAmount: number; createdAt: string; paymentMethod: string; mpesaReceiptNo?: string | null; client: Client; items: { quantity: number; itemType: string; unitPrice: number; product: { sizeKg: number; brand: { name: string } } }[] };
 
 const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ products, paybill, canApprove, restored, restoreFailed }: {
-  products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+export function PosWorkspace({ accountId, products, paybill, canApprove, restored, restoreFailed }: {
+  accountId: string; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
   const router = useRouter();
@@ -41,7 +44,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
   const [brandFilter, setBrandFilter] = useState("All Brands");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(restoreFailed ? "That discount order is no longer available. Prepare a new order if a discount is needed." : "");
-  const [receipt, setReceipt] = useState<{ id: string; receiptNo: string } | null>(null);
+  const [receipt, setReceipt] = useState<SaleReceipt | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<Receipt[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -56,6 +59,13 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
   const invalidating = useRef(false);
   const [receiptSearch, setReceiptSearch] = useState("");
   const [historyError, setHistoryError] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [checkedId, setCheckedId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const online = useOnline();
 
   const brands = useMemo(() => ["All Brands", ...Array.from(new Set(products.map(product => product.brand.name)))], [products]);
   const visibleProducts = brandFilter === "All Brands" ? products : products.filter(product => product.brand.name === brandFilter);
@@ -74,6 +84,32 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
   } : null;
   const activeQuoteId = quote && (quote.status === "PENDING" || quote.status === "APPROVED") ? quote.id : null;
   const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+
+  useEffect(() => {
+    if (draftReady) return;
+    const timer = window.setTimeout(() => {
+      setPendingId(readCheckoutId(accountId));
+      if (!restored) {
+        const saved = readCart(accountId).flatMap(({ productId, itemType, quantity }) => {
+          const product = products.find(item => item.id === productId);
+          if (!product) return [];
+          return [{
+            key: `${productId}:${itemType}`, product, itemType, quantity,
+            unitPrice: itemType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice,
+          }];
+        });
+        setCart(saved);
+        setDraftRestored(saved.length > 0);
+      }
+      setDraftReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [accountId, draftReady, products, restored]);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    saveCart(accountId, cart.map(({ product, itemType, quantity }) => ({ productId: product.id, itemType, quantity })));
+  }, [accountId, cart, draftReady]);
 
   useEffect(() => {
     if (!clientSearchOpen || query.trim().length < 2) return;
@@ -142,6 +178,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
   async function clearCart() {
     if (!(await withdrawDiscount())) return;
     setCart([]);
+    setDraftRestored(false);
     setError("");
   }
 
@@ -219,10 +256,61 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
     void loadHistory();
   }
 
+  function finishSale(sale: SaleReceipt, requestId: string) {
+    saveCart(accountId, []);
+    clearCheckoutId(accountId, requestId);
+    setPendingId(null);
+    setCheckedId(null);
+    setChecking(false);
+    setRecoveryMessage("");
+    setDraftRestored(false);
+    setPaymentOpen(false);
+    setReceipt(sale);
+    setCart([]);
+    setCartOpen(false);
+    setClient(null);
+    setQuote(null);
+    setError("");
+    if (restored) router.replace("/pos");
+    else router.refresh();
+  }
+
+  async function checkSale() {
+    if (!navigator.onLine || !pendingId || checking) return;
+    setChecking(true);
+    setCheckedId(null);
+    setRecoveryMessage("");
+    try {
+      const response = await fetch(`/api/sales/checkout?requestId=${encodeURIComponent(pendingId)}`, {
+        cache: "no-store", signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error();
+      const { sale }: { sale: SaleReceipt | null } = await response.json();
+      if (sale) finishSale(sale, pendingId);
+      else {
+        setCheckedId(pendingId);
+        setRecoveryMessage("No receipt is available yet. To retry, select the same customer and enter the original order and payment details. Retry only updates the POS record.");
+      }
+    } catch {
+      setRecoveryMessage("Could not check for a receipt. Reconnect and check again.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
   return <div className="pos-app">
     <div className="pos-rail"><div className="rail-active"><ShoppingBag size={20} /><span>POS</span></div><button className="rail-link" onClick={openHistory}><History size={19} /><span>Deliveries</span></button><div className="rail-spacer" /><span className="rail-dot" title="Worker terminal" /></div>
     <div className="pos-center">
       <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/stock-counts">Stock count</Link><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
+
+      {pendingId && <section className="checkout-recovery card" aria-label="Interrupted checkout">
+        <strong>Interrupted checkout</strong>
+        <p role="status">{recoveryMessage || "Check for a receipt before recording this delivery again."}</p>
+        <button className="secondary" disabled={!online || checking || paymentOpen} onClick={() => void checkSale()}>
+          {checking ? "Checking…" : "Check sale status"}
+        </button>
+      </section>}
+      {draftRestored && !client && !pendingId && <p className="subtle" role="status">Items restored. Select the customer again and review current prices before checkout.</p>}
 
       <div className="client-bar-wrap">
         <div className={`client-bar ${client ? "client-selected" : ""}`}>
@@ -252,7 +340,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
           <div className="product-name">{product.sizeKg} kg cylinder</div>
           <div className="product-type"><button className={saleType === "REFILL_SWAP" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "REFILL_SWAP" }))}>Refill</button><button className={saleType === "OUTRIGHT_PURCHASE" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "OUTRIGHT_PURCHASE" }))}>Outright</button></div>
           <div className="product-price">{kes(out)}</div><div className="product-price-note">{saleType === "REFILL_SWAP" ? "Swap empty shell" : "Cylinder + gas"}</div>
-          <div className="product-footer"><span className="empty-hint">{product.emptyQty} empty in yard</span><button className="add-product" disabled={!availableQty} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
+          <div className="product-footer"><span className="empty-hint">{product.emptyQty} empty in yard</span><button className="add-product" disabled={!draftReady || !availableQty} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
         </article>;
       })}</div>
     </div>
@@ -275,10 +363,10 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
         </div>}
         <div className="cart-total"><span>{approved ? "Amount due" : "Total"}</span><strong>{formatMinor(payableMinor)}</strong></div>
         <button className="secondary danger full" disabled={!cart.length || busy || withdrawing} onClick={() => void clearCart()}>Clear order</button>
-        <button className="primary full" disabled={!order || busy || withdrawing || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
+        <button className="primary full" disabled={!draftReady || !online || !order || busy || withdrawing || (pendingId !== checkedId) || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
           setCheckoutDiscount(approved);
           setPaymentOpen(true);
-        }}>Record payment</button>
+        }}>{pendingId ? "Retry interrupted checkout" : "Record payment"}</button>
       </div>
     </aside>
 
@@ -305,22 +393,21 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
     )}
     {paymentOpen && order && (
       <CheckoutPayment
+        accountId={accountId}
+        recoveryId={pendingId}
         order={order}
         returnProducts={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg` }))}
         totalMinor={total * 100 - (checkoutDiscount?.amountMinor ?? 0)}
         discount={checkoutDiscount}
         paybill={paybill}
         onClose={() => setPaymentOpen(false)}
-        onComplete={sale => {
+        onComplete={finishSale}
+        onPending={(requestId, message) => {
           setPaymentOpen(false);
-          setReceipt(sale);
-          setCart([]);
           setCartOpen(false);
-          setClient(null);
-          setQuote(null);
-          setError("");
-          if (restored) router.replace("/pos");
-          else router.refresh();
+          setPendingId(requestId);
+          setCheckedId(null);
+          setRecoveryMessage(message ? `${message} Check for the receipt before retrying.` : "");
         }}
       />
     )}

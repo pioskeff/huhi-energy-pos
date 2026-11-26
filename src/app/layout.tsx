@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { AndroidInstallProvider } from "@/components/android-install";
+import { ConnectionNotice } from "@/components/connection-notice";
 import { LaunchIntro } from "@/components/launch-intro";
 import "./globals.css";
 
@@ -16,5 +17,5 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><AndroidInstallProvider>{children}</AndroidInstallProvider><LaunchIntro /></body></html>;
+  return <html lang="en"><body><AndroidInstallProvider><ConnectionNotice />{children}</AndroidInstallProvider><LaunchIntro /></body></html>;
 }

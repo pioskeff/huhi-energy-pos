@@ -22,6 +22,7 @@ const offlinePage = `<!doctype html>
 </body>
 </html>`;
 
+// Let an updated worker wait until the current POS windows close.
 self.addEventListener("activate", event => {
   event.waitUntil(self.clients.claim());
 });
