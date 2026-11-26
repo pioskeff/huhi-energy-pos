@@ -96,12 +96,10 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - Completed checkout and its stock movements, including actual empty returns, use one database transaction.
 - Protect every boss API and page on the server; hiding navigation is not authorization.
 
-## Phase 5 deployment readiness
+## V2.1 release and field acceptance
 
-- `Dockerfile` and `compose.yaml` run one Next.js instance with a durable Docker volume for `/data/huhi.db`; SQLite production needs persistent storage and backups. The app should stay single-instance while SQLite is the database. [Next.js self-hosting](https://nextjs.org/docs/app/guides/self-hosting) · [Prisma SQLite](https://docs.prisma.io/docs/orm/core-concepts/supported-databases/sqlite)
-- `/api/health` returns application/database readiness. `PHASE5_UAT.md` contains the field walkthrough.
-- Before starting Compose, set `SESSION_SECRET` in the shell and configure the Paybill display and deposit destination in Boss Settings.
-- The `db:migrate` and `db:deploy` scripts set `RUST_LOG=info` for the Prisma SQLite schema engine workaround in this environment.
+- [Phase 8 release and field acceptance](PHASE8_RELEASE.md) covers production setup, staff provisioning, tested backup and restore, the cash and Paybill walkthrough, and HUHI sign-off.
+- Build with Node.js 24 and run `npm run test:release` against the production bundle. The release suite uses a fresh temporary SQLite database and a mock mail provider.
 
 ## Installable app (PWA)
 

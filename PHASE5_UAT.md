@@ -1,5 +1,7 @@
 # Phase 5 field UAT and go-live checklist
 
+For the final V2.1 field checklist and verified release procedure, use [Phase 8 release and field acceptance](PHASE8_RELEASE.md). This document records the earlier Phase 5 walkthrough.
+
 V2.1 records cash and manually confirmed Paybill payments. Use fictional references and an isolated database during UAT.
 
 ## Before field UAT

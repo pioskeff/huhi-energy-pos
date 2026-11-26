@@ -4,6 +4,9 @@ import { hash } from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("The demo seed is available only outside production. Use staff:provision for live accounts.");
+  }
   const bossEmail = process.env.DEMO_BOSS_EMAIL ?? "boss@huhi.local";
   const workerEmail = process.env.DEMO_WORKER_EMAIL ?? "worker@huhi.local";
   const bossPass = await hash(process.env.DEMO_BOSS_PASSWORD ?? "BossDemo2026!", 12);

@@ -1,0 +1,425 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { inflateRawSync } from "node:zlib";
+import { PrismaClient } from "@prisma/client";
+
+const root = process.cwd();
+const fakePassword = "Release-test-only-password!";
+const destination = "Test cashier deposit";
+const staff = {
+  owner: { role: "BOSS", email: "owner@release.example", phone: "0711000001" },
+  worker: { role: "WORKER", email: "worker@release.example", phone: "0711000002" },
+  other: { role: "WORKER", email: "other@release.example", phone: "0711000003" },
+};
+
+function runNode(args, env, { expected = 0, input } = {}) {
+  const result = spawnSync(process.execPath, args, { cwd: root, env, input, encoding: "utf8", timeout: 60_000 });
+  if (result.error) throw result.error;
+  assert.equal(result.status, expected, result.stderr || result.stdout);
+  return result.stdout;
+}
+
+async function freePort() {
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const { port } = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+
+function sheet(file, path) {
+  for (let offset = 0; file.readUInt32LE(offset) === 0x04034b50;) {
+    const size = file.readUInt32LE(offset + 18);
+    const nameLength = file.readUInt16LE(offset + 26);
+    const start = offset + 30 + nameLength + file.readUInt16LE(offset + 28);
+    if (file.toString("utf8", offset + 30, offset + 30 + nameLength) === path) return inflateRawSync(file.subarray(start, start + size));
+    offset = start + size;
+  }
+  assert.fail(`Workbook entry missing: ${path}`);
+}
+
+async function release(t) {
+  const temp = await mkdtemp(join(tmpdir(), "huhi-release-"));
+  const dbFile = join(temp, "release.db");
+  const outbox = join(temp, "mail.jsonl");
+  const env = {
+    ...process.env, NODE_ENV: "production", ALLOW_DEMO_LOGIN: "false",
+    DATABASE_URL: "file:" + dbFile.replaceAll("\\", "/"), SESSION_SECRET: randomBytes(32).toString("hex"),
+    APP_URL: "https://pos.release.example", RESEND_API_KEY: "release-test", RESET_MAIL_FROM: "HUHI Test <test@release.example>",
+    HUHI_TEST_OUTBOX: outbox,
+  };
+  const db = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
+  let server;
+  t.after(async () => {
+    if (server && server.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, "exit");
+      server.kill();
+      await stopped;
+    }
+    await db.$disconnect();
+    await rm(temp, { force: true, recursive: true });
+  });
+  await writeFile(outbox, "", { mode: 0o600 });
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const cookie = {};
+  let serverOutput = "";
+  const command = ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)];
+
+  async function request(path, { as, body, method = body === undefined ? "GET" : "POST", status = 200, raw = false } = {}) {
+    const response = await fetch(url + path, {
+      method, redirect: "manual", signal: AbortSignal.timeout(20_000),
+      headers: { connection: "close", ...(as ? { cookie: cookie[as] } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch(error => { throw new Error(`${method} ${path} failed to connect. ${serverOutput}`, { cause: error }); });
+    if (status !== null) assert.equal(response.status, status, `${method} ${path} returned ${response.status}`);
+    return raw ? response : response.json();
+  }
+  async function login(as, password = fakePassword, status = 200) {
+    const response = await request("/api/auth/login", { body: { identifier: staff[as].email, password }, status, raw: true });
+    if (status !== 200) return;
+    const session = response.headers.get("set-cookie");
+    assert.match(session, /HttpOnly/i);
+    assert.match(session, /Secure/i);
+    cookie[as] = session.split(";")[0];
+    const { redirectTo } = await response.json();
+    assert.equal(redirectTo, as === "owner" ? "/dashboard" : "/pos/home");
+  }
+  async function mailCount(count) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const rows = (await readFile(outbox, "utf8")).trim().split("\n").filter(Boolean).map(JSON.parse);
+      if (rows.length === count) return rows;
+      await wait(100);
+    }
+    assert.fail("Expected mocked reset mail was not received.");
+  }
+
+  await t.test("clean migrations, production preflight, schema health and login", async () => {
+    runNode(["scripts/check-production.mjs"], env);
+    runNode(["scripts/check-production.mjs"], { ...env, APP_URL: "http://localhost:3000" }, { expected: 1 });
+    runNode(["scripts/check-production.mjs"], { ...env, SESSION_SECRET: "build-only-session-secret-replace-at-runtime" }, { expected: 1 });
+    server = spawn(process.execPath, ["--import", "./tests/mock-mail.mjs", ...command], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    for (const pipe of [server.stdout, server.stderr]) pipe.on("data", data => { serverOutput = (serverOutput + data).slice(-1200); });
+    let health;
+    for (let i = 0; i < 80 && server.exitCode === null; i++) {
+      health = await fetch(url + "/api/health", { headers: { connection: "close" }, signal: AbortSignal.timeout(1500) }).catch(() => null);
+      if (health) break;
+      await wait(250);
+    }
+    assert.equal(health?.status, 503, serverOutput);
+    runNode(["scripts/deploy-migrations.mjs"], env);
+    const ok = await request("/api/health", { raw: true });
+    assert.match(ok.headers.get("cache-control"), /no-store/);
+    assert.equal((await ok.json()).database, "connected");
+    for (const [name, user] of Object.entries(staff)) {
+      const args = ["node_modules/tsx/dist/cli.mjs", "scripts/provision-staff.ts", user.role, `Release ${name}`, user.email, user.phone];
+      runNode(args, env, { input: fakePassword + "\n" });
+      if (name === "owner") runNode(args, env, { input: fakePassword + "\n", expected: 1 });
+      await login(name);
+    }
+    runNode(["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"], env, { expected: 1 });
+    assert.equal(await db.user.count(), 3);
+    await request("/api/auth/demo", { body: { role: "BOSS" }, status: 404 });
+  });
+
+  const owner = await db.user.findUniqueOrThrow({ where: { email: staff.owner.email } });
+  const worker = await db.user.findUniqueOrThrow({ where: { email: staff.worker.email } });
+  const other = await db.user.findUniqueOrThrow({ where: { email: staff.other.email } });
+  let six, thirteen, client, day, cashSale, paybillSale, depositId;
+  const countInput = async variation => ({
+    requestId: randomUUID(), notes: variation ? "Release test variance" : "",
+    items: (await db.gasProduct.findMany({ where: { brand: { isActive: true } } })).map(p => ({
+      productId: p.id, expectedVersion: p.stockVersion,
+      countedFull: p.fullQty + (variation && p.id === six.id ? -1 : 0), countedEmpty: p.emptyQty + (variation && p.id === six.id ? 1 : 0),
+    })),
+  });
+  const line = (sku, itemType, quantity = 1) => ({
+    productId: sku.id, itemType, quantity, expectedUnitPrice: itemType === "REFILL_SWAP" ? sku.refillPrice : sku.outrightPrice,
+  });
+  const checkout = (lines, payment, emptyReturns = []) => ({ requestId: randomUUID(), clientId: client.id, items: lines, payment, emptyReturns });
+
+  await t.test("staff boundaries, product catalogue, customer categories and opening session", async () => {
+    for (const path of ["/api/analytics", "/api/reports", "/api/reports/business.xlsx", "/api/dashboard", "/api/inventory"]) {
+      await request(path, { as: "worker", status: 403 });
+    }
+    for (const [path, method] of [["/api/brands","POST"], ["/api/settings","PUT"], ["/api/inventory/prices","PUT"], ["/api/inventory/costs","PUT"], ["/api/inventory/restock","POST"]]) {
+      await request(path, { as: "worker", method, body: {}, status: 403 });
+    }
+    for (const path of ["/api/mpesa/stkpush", "/api/mpesa/callback", "/api/mpesa/sandbox/simulate"]) {
+      await request(path, { body: {}, status: 410 });
+    }
+    await request("/api/settings", { as: "owner", method: "PUT", body: {
+      version: 0, businessName: "HUHI Energy", receiptContact: "Release test", receiptAddress: "Nairobi",
+      paybillNumber: "000000", paybillAccount: "RELEASE", cashDepositDestination: destination,
+    } });
+    const first = await request("/api/brands", { as: "owner", status: 201, body: { name: "Release Gas", products: [
+      { sizeKg: 6, refillPrice: 1000, outrightPrice: 2800, fullQty: 8, emptyQty: 2 },
+      { sizeKg: 13, refillPrice: 2000, outrightPrice: 4000, fullQty: 8, emptyQty: 2 },
+    ] } });
+    [six, thirteen] = [...first.brand.products].sort((a, b) => a.sizeKg - b.sizeKg);
+    for (const [index, clientType] of ["HOUSEHOLD", "RETAIL"].entries()) {
+      await request("/api/clients", { as: "worker", body: { name: `Release client ${index}`, phone: `071120000${index}`, clientType }, status: 201 });
+    }
+    await request("/api/clients", { as: "worker", body: { name: "Release duplicate", phone: "0711200000" }, status: 409 });
+    const results = await request("/api/clients?q=Release", { as: "worker" });
+    assert.deepEqual(results.clients.map(row => row.clientType), ["RETAIL", "HOUSEHOLD"]);
+    client = results.clients[0];
+    const opening = { ...await countInput(false), action: "OPEN" };
+    day = await request("/api/operations", { as: "worker", body: opening, status: 201 });
+    assert.deepEqual(await request("/api/operations", { as: "worker", body: opening }), day);
+    await request("/api/operations", { as: "other", body: { ...opening, requestId: randomUUID() }, status: 409 });
+  });
+
+  await t.test("mixed-weight discount, cash tender, ownership, replay and recorded costs", async () => {
+    const items = [line(six, "REFILL_SWAP", 2), line(thirteen, "OUTRIGHT_PURCHASE")];
+    const quoteInput = { submissionId: randomUUID(), clientId: client.id, items, reason: "Release mixed order" };
+    await request("/api/discounts", { as: "worker", body: { ...quoteInput, ownerRateMinor: 1000 }, status: 403 });
+    const { quote } = await request("/api/discounts", { as: "worker", body: quoteInput, status: 201 });
+    const decision = `/api/discounts/${quote.id}/decision`;
+    const choice = { status: "APPROVED", version: quote.version, rateMinor: 1000, note: "" };
+    await request(decision, { as: "worker", body: choice, status: 403 });
+    await request(decision, { as: "owner", body: { ...choice, rateMinor: 100000 }, status: 400 });
+    const { quote: approved } = await request(decision, { as: "owner", body: choice });
+    assert.equal(approved.weightKg, 25);
+    assert.equal(approved.discountMinor, 25000);
+    const cash = {
+      ...checkout(items, { method: "CASH", receivedMinor: 600000 }, [{ productId: thirteen.id, quantity: 1 }]),
+      discount: { id: approved.id, version: approved.version },
+    };
+    await request("/api/sales/checkout", { as: "worker", body: { ...cash, items: [line(six, "REFILL_SWAP"), items[1]] }, status: 409 });
+    await request("/api/sales/checkout", { as: "worker", body: { ...cash, payment: { method: "CASH", receivedMinor: 1 } }, status: 400 });
+    ({ sale: cashSale } = await request("/api/sales/checkout", { as: "worker", body: cash, status: 201 }));
+    assert.deepEqual((await request("/api/sales/checkout", { as: "worker", body: cash })).sale, cashSale);
+    await request("/api/sales/checkout", { as: "worker", body: { ...cash, requestId: randomUUID() }, status: 409 });
+    await request(`/api/sales/${cashSale.id}/status`, { as: "other", status: 404 });
+    const saved = await db.sale.findUniqueOrThrow({ where: { id: cashSale.id }, include: { payment: true, items: true } });
+    assert.equal(saved.businessDayId, day.id);
+    assert.equal(saved.payment.amountMinor, 575000);
+    assert.equal(saved.payment.changeMinor, 25000);
+    assert.equal(saved.items.find(item => item.productId === six.id).unitCostMinor, 70000);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).emptyQty, 2);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: thirteen.id } })).emptyQty, 3);
+    for (let copies = 0; copies < 2; copies++) {
+      const receipt = await request(`/receipts/${cashSale.id}`, { as: "worker", raw: true });
+      assert.match(await receipt.text(), /huhi-emblem\.png/);
+    }
+    assert.equal(await db.sale.count(), 1);
+    assert.equal(await db.stockMovement.count({ where: { referenceNo: cashSale.receiptNo } }), 3);
+  });
+
+  await t.test("both Paybill confirmations and partial deposits share reference protection", async () => {
+    const payment = (source, receivedMinor, referenceCode) => ({ method: "MPESA_PAYBILL", source, receivedMinor, referenceCode });
+    const business = checkout([line(six, "OUTRIGHT_PURCHASE")], payment("BUSINESS", 280000, "RELEASEPB1"));
+    await request("/api/sales/checkout", { as: "worker", body: { ...business, payment: { ...business.payment, receivedMinor: 1 } }, status: 400 });
+    const businessSale = await request("/api/sales/checkout", { as: "worker", body: business, status: 201 });
+    const customer = checkout([line(thirteen, "REFILL_SWAP")], payment("CUSTOMER", 200000, "RELEASEPB2"));
+    ({ sale: paybillSale } = await request("/api/sales/checkout", { as: "worker", body: customer, status: 201 }));
+    await request("/api/sales/checkout", { as: "worker", body: { ...customer, requestId: randomUUID() }, status: 409 });
+    await request(`/api/sales/${businessSale.sale.id}/reconcile`, { as: "owner", body: {}, status: 409 });
+    await request(`/api/sales/${paybillSale.id}/reconcile`, { as: "worker", body: {}, status: 403 });
+    assert.equal((await db.salePayment.findUniqueOrThrow({ where: { saleId: paybillSale.id } })).reconciledAt, null);
+    await request(`/api/sales/${paybillSale.id}/reconcile`, { as: "owner", body: {} });
+    assert.equal((await db.salePayment.findUniqueOrThrow({ where: { saleId: paybillSale.id } })).reconciledById, owner.id);
+
+    const depositedAt = new Date(Date.now() + 10_800_000).toISOString().slice(0, 16);
+    const deposit = (amountMinor, referenceCode) => ({ requestId: randomUUID(), amountMinor, referenceCode, depositedAt, destination, notes: "" });
+    await request("/api/cash-deposits", { as: "worker", body: deposit(100000, "RELEASEPB2"), status: 409 });
+    const first = deposit(100000, "RELEASEDP1");
+    const record = await request("/api/cash-deposits", { as: "worker", body: first, status: 201 });
+    assert.deepEqual(await request("/api/cash-deposits", { as: "worker", body: first }), record);
+    await request("/api/cash-deposits", { as: "worker", body: deposit(50000, "RELEASEDP2"), status: 201 });
+    await request("/api/cash-deposits", { as: "worker", body: deposit(426000, "RELEASEDP3"), status: 409 });
+    ({ id: depositId } = await db.cashDeposit.findUniqueOrThrow({ where: { referenceCode: first.referenceCode } }));
+    const review = { fromStatus: "RECORDED", status: "VERIFIED", reason: "" };
+    await request(`/api/cash-deposits/${depositId}/review`, { as: "worker", body: review, status: 403 });
+    await request(`/api/cash-deposits/${depositId}/review`, { as: "owner", body: review });
+    assert.equal(await db.cashDeposit.count(), 2);
+  });
+
+  await t.test("approved stock variance, carried cash, historic price and report parity", async () => {
+    const inventoryInput = { requestId: randomUUID(), type: "EXCHANGE", party: "Release supplier", notes: "", externalReference: "RELEASE-EXCHANGE",
+      lines: [{ productId: thirteen.id, fullQuantity: 2, emptyQuantity: 1, unitCostMinor: 130000, costEstimated: false }] };
+    await request("/api/inventory/restock", { as: "owner", body: inventoryInput, status: 201 });
+    await request("/api/inventory/restock", { as: "owner", body: inventoryInput });
+    assert.equal(await db.inventoryEntry.count(), 1);
+    const physical = await countInput(true);
+    const { stockTake } = await request("/api/inventory/stock-take", { as: "worker", body: physical, status: 201 });
+    assert.equal(stockTake.status, "PENDING");
+    const before = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
+    const review = { status: "APPROVED", note: "Verified during release test" };
+    await request(`/api/inventory/stock-take/${stockTake.id}/review`, { as: "worker", body: review, status: 403 });
+    await request(`/api/inventory/stock-take/${stockTake.id}/review`, { as: "owner", body: review });
+    const after = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
+    assert.equal(after.fullQty, before.fullQty - 1);
+    assert.equal(after.emptyQty, before.emptyQty + 1);
+    assert.equal(await db.stockMovement.count({ where: { referenceNo: stockTake.auditCode } }), 1);
+
+    const outflow = (kind, amountMinor, externalReference) => ({
+      action: "OUTFLOW", kind, amountMinor, externalReference, note: "Release test", requestId: randomUUID(), dayId: day.id, workerId: worker.id,
+    });
+    const refund = { ...outflow("REFUND", 12500, "RELEASE-REFUND"), receiptNo: cashSale.receiptNo };
+    await request("/api/operations/cash", { as: "worker", body: refund, status: 403 });
+    await request("/api/operations/cash", { as: "owner", body: refund, status: 201 });
+    await request("/api/operations/cash", { as: "owner", body: outflow("EXPENSE", 2500, "RELEASE-EXPENSE"), status: 201 });
+    await request("/api/inventory/costs", { as: "owner", method: "PUT", body: {
+      productId: six.id, version: six.costVersion, refillCostMinor: 72000, outrightCostMinor: 210000, costEstimated: false,
+    } });
+    await request("/api/inventory/prices", { as: "owner", method: "PUT", body: { productId: six.id, refillPrice: 1100, outrightPrice: 2900 } });
+    await request("/api/sales/checkout", { as: "worker", body: checkout([line(six, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 280000 }), status: 409 });
+    const history = await db.saleItem.findFirstOrThrow({ where: { saleId: cashSale.id, productId: six.id } });
+    assert.equal(history.unitPrice, 1000);
+    assert.equal(history.unitCostMinor, 70000);
+    await request("/api/operations/cash", { as: "worker", status: 201, body: {
+      action: "COUNT", requestId: randomUUID(), dayId: day.id, workerId: worker.id, expectedMinor: 410000, actualMinor: 409500, note: "Test shortage",
+    } });
+    const close = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "" };
+    await request("/api/operations", { as: "worker", body: close, status: 409 });
+    close.exceptionNote = "Recorded test variance and outstanding deposit review.";
+    await request("/api/operations", { as: "worker", body: close, status: 201 });
+    const closed = await db.businessDay.findUniqueOrThrow({ where: { id: day.id }, include: { cashVariances: true } });
+    assert.equal(closed.activeYard, null);
+    assert.equal(closed.closeSnapshot.cash.find(row => row.workerId === worker.id).expectedMinor, 410000);
+    const issue = closed.cashVariances.find(row => row.workerId === worker.id);
+    assert.equal(issue.varianceMinor, -500);
+    const resolveVariance = `/api/operations/variances/${issue.id}/resolve`;
+    await request(resolveVariance, { as: "worker", body: { note: "Release test" }, status: 403 });
+    await request(resolveVariance, { as: "owner", body: { note: "Release test" } });
+    const firstSale = await db.sale.findUniqueOrThrow({ where: { id: cashSale.id }, select: { createdAt: true } });
+    const nairobiDate = date => new Date(date.getTime() + 10_800_000).toISOString().slice(0, 10);
+    const params = `?period=custom&from=${nairobiDate(firstSale.createdAt)}&to=${nairobiDate(new Date())}`;
+    const page = await request("/dashboard/reports" + params, { as: "owner", raw: true });
+    const html = await page.text();
+    assert.match(html, /huhi-emblem\.png/);
+    for (const total of ["10,425.00", "2,865.00", "2,840.00"]) assert.ok(html.includes("KES " + total), total);
+    const download = await request("/api/reports/business.xlsx" + params, { as: "owner", raw: true });
+    const workbook = Buffer.from(await download.arrayBuffer());
+    assert.match(download.headers.get("content-type"), /spreadsheetml/);
+    const financial = sheet(workbook, "xl/worksheets/sheet2.xml").toString();
+    for (const amount of [10425, 2865, 2840]) assert.ok(financial.includes(`<v>${amount}</v>`));
+    assert.deepEqual(sheet(workbook, "xl/media/huhi-emblem.png"), await readFile("public/brand/huhi-emblem.png"));
+    const manifest = await request("/manifest.webmanifest");
+    assert.equal(manifest.display, "standalone");
+    assert.equal(manifest.start_url, "/");
+    for (const size of [192, 512]) {
+      const entry = manifest.icons.find(icon => icon.sizes === `${size}x${size}`);
+      const icon = Buffer.from(await (await request(entry.src, { raw: true })).arrayBuffer());
+      assert.equal(icon.readUInt32BE(16), size);
+      assert.equal(icon.readUInt32BE(20), size);
+    }
+    await request("/api/reports/business.xlsx?period=custom&from=2025-02-29&to=2025-03-01", { as: "owner", status: 400 });
+  });
+
+  await t.test("simultaneous checkout cannot oversell or create duplicate stock movements", async () => {
+    const { brand } = await request("/api/brands", { as: "owner", status: 201, body: {
+      name: "Release concurrency", products: [
+        { sizeKg: 6, refillPrice: 500, outrightPrice: 1000, fullQty: 1, emptyQty: 0 },
+        { sizeKg: 13, refillPrice: 500, outrightPrice: 1000, fullQty: 0, emptyQty: 0 },
+      ],
+    } });
+    const last = brand.products.find(p => p.sizeKg === 6);
+    const contenders = await Promise.all(["worker", "other"].map(as => request("/api/sales/checkout", {
+      as, body: checkout([line(last, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 100000 }), status: null, raw: true,
+    })));
+    assert.deepEqual(contenders.map(response => response.status).sort(), [201, 409]);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 0);
+    assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1);
+    assert.equal(await db.stockMovement.count({ where: { productId: last.id, type: "SALE_OUTRIGHT" } }), 1);
+    const [purchase, checkoutResult] = await Promise.all([
+      request("/api/inventory/restock", { as: "owner", status: 201, body: {
+        requestId: randomUUID(), type: "PURCHASE", party: "Release supplier", notes: "", externalReference: "RELEASE-RACE",
+        lines: [{ productId: last.id, fullQuantity: 1, emptyQuantity: 0, unitCostMinor: 70000, costEstimated: false }],
+      } }),
+      request("/api/sales/checkout", { as: "worker", status: null, raw: true,
+        body: checkout([line(last, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 100000 }) }),
+    ]);
+    assert.ok(purchase.referenceNo);
+    assert.ok([201, 409].includes(checkoutResult.status), `Concurrent restock checkout returned ${checkoutResult.status}`);
+    const secondSale = Number(checkoutResult.status === 201);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 1 - secondSale);
+    assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1 + secondSale);
+  });
+
+  await t.test("tamper-resistant staff delegation and one-use password recovery", async () => {
+    const send = { action: "send", workerId: other.id };
+    const grant = { action: "permission", workerId: worker.id, enabled: true };
+    await request("/api/auth/staff-recovery", { as: "worker", body: send, status: 403 });
+    await request("/api/auth/staff-recovery", { as: "owner", body: grant });
+    await request("/api/auth/staff-recovery", { as: "worker", body: { ...grant, workerId: other.id }, status: 403 });
+    await request("/api/discounts/unused/decision", { as: "worker", body: {}, status: 403 });
+    await request("/api/auth/staff-recovery", { as: "worker", body: { ...send, workerId: owner.id }, status: 404 });
+    await request("/api/auth/staff-recovery", { as: "worker", body: send });
+    await request("/api/auth/staff-recovery", { as: "owner", body: { ...grant, enabled: false } });
+    const unknown = await request("/api/auth/forgot", { body: { email: "unknown@release.example" }, status: 202 });
+    const registered = await request("/api/auth/forgot", { body: { email: staff.worker.email }, status: 202 });
+    assert.deepEqual(registered, unknown);
+    const [assisted, self] = await mailCount(2);
+    assert.deepEqual(assisted.to, [staff.other.email]);
+    assert.deepEqual(self.to, [staff.worker.email]);
+    const link = new URL(self.text.match(/https:\/\/[^\s]+/)[0]);
+    assert.equal(link.origin, env.APP_URL);
+    assert.equal(link.search, "");
+    const token = link.hash.slice(1);
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    assert.equal((await db.passwordReset.findUniqueOrThrow({ where: { tokenHash } })).userId, worker.id);
+    const reset = { token, password: "Release-test-new-password!" };
+    await request("/api/auth/reset", { body: reset });
+    await request("/api/auth/reset", { body: reset, status: 400 });
+    await request("/pos/home", { as: "worker", status: 307, raw: true });
+    await login("worker", fakePassword, 401);
+    await login("worker", reset.password);
+    const expired = randomBytes(32).toString("base64url");
+    await db.passwordReset.create({ data: {
+      tokenHash: createHash("sha256").update(expired).digest("hex"), userId: worker.id,
+      version: 1, expiresAt: new Date(Date.now() - 60_000),
+    } });
+    await request("/api/auth/reset", { body: { ...reset, token: expired }, status: 400 });
+  });
+
+  await t.test("live SQLite backup, clean restore and safe migration replay", async () => {
+    const backup = join(temp, "backup.db");
+    const restored = join(temp, "restored.db");
+    const script = ["scripts/sqlite-snapshot.mjs"];
+    runNode([...script, "backup", backup], env);
+    runNode([...script, "backup", backup], env, { expected: 1 });
+    runNode([...script, "restore", backup, restored], env);
+    runNode(["scripts/deploy-migrations.mjs"], { ...env, DATABASE_URL: "file:" + restored.replaceAll("\\", "/") });
+    const copy = new DatabaseSync(restored, { readOnly: true });
+    try {
+      assert.equal(copy.prepare("SELECT count(*) AS rows FROM Sale").get().rows, await db.sale.count());
+      assert.equal(copy.prepare("SELECT count(*) AS rows FROM StockMovement").get().rows, await db.stockMovement.count());
+      assert.equal(copy.prepare("SELECT count(*) AS rows FROM CashDeposit").get().rows, await db.cashDeposit.count());
+      assert.equal(copy.prepare("SELECT sessionVersion FROM User WHERE id=?").get(worker.id).sessionVersion, 1);
+      assert.equal(copy.prepare("PRAGMA foreign_key_check").all().length, 0);
+    } finally {
+      copy.close();
+    }
+  });
+}
+
+test("Nairobi reporting periods retain Sunday and reject invalid calendar dates", () => {
+  runNode(["node_modules/tsx/dist/cli.mjs", "-e", `
+    import assert from "node:assert/strict";
+    import { reportPeriod } from "./src/lib/report-period";
+    const wednesday = new Date("2024-02-28T09:00:00Z");
+    const weekly = reportPeriod({ period: "this-week" }, wednesday);
+    assert.deepEqual([weekly.start, weekly.end, weekly.pending], ["2024-02-26", "2024-03-02", true]);
+    assert.equal(weekly.effectiveEnd.toISOString(), wednesday.toISOString());
+    const sunday = new Date("2024-03-02T21:00:00Z");
+    assert.equal(reportPeriod({ period: "today" }, sunday).start, "2024-03-03");
+    assert.equal(reportPeriod({ period: "this-week" }, sunday).end, "2024-03-02");
+    assert.equal(reportPeriod({ period: "last-month" }, sunday).end, "2024-02-29");
+    assert.equal(reportPeriod({ period: "last-year" }, new Date("2024-12-31T21:00:00Z")).end, "2024-12-31");
+    assert.equal(reportPeriod({ period: "custom", from: "2025-02-29", to: "2025-03-02" }, sunday), null);
+  `], process.env);
+});
+
+test("HUHI V2.1 release against a freshly migrated temporary database", { timeout: 180_000 }, release);

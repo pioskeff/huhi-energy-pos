@@ -10,7 +10,10 @@
     "db:generate": "prisma generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:deploy": "node scripts/deploy-migrations.mjs",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "db:snapshot": "node --env-file-if-exists=.env scripts/sqlite-snapshot.mjs",
+    "staff:provision": "tsx --env-file-if-exists=.env scripts/provision-staff.ts",
+    "test:release": "node --test --test-concurrency=1 tests/release.test.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
