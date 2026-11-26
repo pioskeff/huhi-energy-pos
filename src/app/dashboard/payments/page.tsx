@@ -65,10 +65,10 @@ export default async function PaymentsPage({ searchParams }: {
         <section className="card cash-list">
           <h2>Worker cash balances</h2>
           <div className="table-wrap"><table>
-            <thead><tr><th>Worker</th><th>Cash collected</th><th>Recorded deposits</th><th>Verified deposits</th><th>Outstanding</th></tr></thead>
+            <thead><tr><th>Worker</th><th>Cash collected</th><th>Recorded deposits</th><th>Verified deposits</th><th>Authorized outflows</th><th>Outstanding</th></tr></thead>
             <tbody>{balances.length ? balances.map(row => (
-              <tr key={row.id}><td>{row.name}{!row.isActive && " (inactive)"}</td><td>{formatMinor(row.collectedMinor)}</td><td>{formatMinor(row.depositedMinor)}</td><td>{formatMinor(row.verifiedMinor)}</td><td><strong>{formatMinor(row.outstandingMinor)}</strong></td></tr>
-            )) : <tr><td colSpan={5}>No cashiers found.</td></tr>}</tbody>
+              <tr key={row.id}><td>{row.name}{!row.isActive && " (inactive)"}</td><td>{formatMinor(row.collectedMinor)}</td><td>{formatMinor(row.depositedMinor)}</td><td>{formatMinor(row.verifiedMinor)}</td><td>{formatMinor(row.outflowMinor)}</td><td><strong>{formatMinor(row.outstandingMinor)}</strong></td></tr>
+            )) : <tr><td colSpan={6}>No cashiers found.</td></tr>}</tbody>
           </table></div>
         </section>
         <div className="cash-layout">

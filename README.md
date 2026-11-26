@@ -67,6 +67,14 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - **Stock counts** is available from the POS and owner inventory. Discrepancies wait for the owner's approval or rejection. A later movement on an affected SKU requires a fresh count before approval. Quarantined stock stays separate from usable full and empty balances.
 - **Edit costs** sets separate costs for refill and outright sales. Initial sample costs are 70% of list prices and are marked as estimates. A completed sale stores the unit cost and estimate flag at checkout. Historical sales without cost data remain unknown. The current approach uses the catalogue cost at time of sale. It is not FIFO or weighted average. Purchase costs and additional acquisition costs are stored per receipt and do not silently update catalogue costs.
 
+### V2.1 Phase 5 daily operations
+
+- Open **Daily operations** from the owner navigation or the worker POS. **Start Day** takes a physical stock count and snapshots cash carried in. The main yard can open one session per Nairobi business date. An open session can be closed after midnight if needed.
+- Each cashier saves their physical cash count before leaving. The cashier who closes must have a current count, including a recorded zero. The owner can count on a cashier’s behalf with an explanation and can record authorized cash expenses or cash refunds with a reference. Recording a cash refund here accounts for cash paid out. It does not rewrite the original sale or count as a new sale.
+- **End Day** saves a new physical stock count and an immutable financial snapshot for the closing report. An owner or worker can close with an explanation for discrepancies or unresolved checks. The stock review and cash resolution workflows remain separate. Outstanding cash follows the ledger, and opening or closing a session never resets it.
+- Sales, deposits and stock movements entered while a session is open are assigned to that session. Entries outside a session remain in their respective ledgers. A late deposit is attributed to the session in which it is recorded and retains its actual deposit date separately.
+- Closing reports use the official logo and support printing or saving as PDF. A worker sees their own cash figures in the report. The owner sees all cashiers. Resolving a cash issue records a note and reviewer without changing the saved closing figures.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.

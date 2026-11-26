@@ -1,0 +1,115 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { BossHeader } from "@/components/boss-header";
+import { CashVarianceReview } from "@/components/cash-variance-review";
+import { DayCashBreakdown, DayStockMovements } from "@/components/day-breakdown";
+import { OperationsCashForm } from "@/components/operations-cash-form";
+import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { StockCountForm } from "@/components/stock-count-form";
+import { MAIN_YARD } from "@/lib/active-business-day";
+import { getActiveSession } from "@/lib/auth";
+import { nairobiDateCode } from "@/lib/business-time";
+import { dayCashSummary, dayMovements } from "@/lib/day-summary";
+import { db } from "@/lib/db";
+import { formatMinor } from "@/lib/money";
+
+const stamp = (date: Date) => date.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" });
+
+export default async function OperationsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+  const user = await getActiveSession();
+  if (!user) redirect("/login");
+  const owner = user.role === "BOSS";
+  const page = readPage((await searchParams).page);
+  const [active, today, products, days, issues, openStock, openPaybill] = await Promise.all([
+    db.businessDay.findUnique({
+      where: { activeYard: MAIN_YARD },
+      include: { openedBy: { select: { name: true } }, opening: { select: { auditCode: true, items: {
+        select: { id: true, expectedFull: true, countedFull: true, expectedEmpty: true, countedEmpty: true,
+          product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
+      } } } },
+    }),
+    db.businessDay.findUnique({ where: { dayKey: nairobiDateCode() }, select: { id: true, closedAt: true } }),
+    db.gasProduct.findMany({
+      where: { brand: { isActive: true } },
+      select: { id: true, sizeKg: true, fullQty: true, emptyQty: true, stockVersion: true, brand: { select: { name: true } } },
+      orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
+    }),
+    db.businessDay.findMany({
+      where: { closedAt: { not: null } }, orderBy: { openedAt: "desc" },
+      select: { id: true, referenceNo: true, openedAt: true, closedAt: true, exceptionNote: true },
+      skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
+    }),
+    db.cashVariance.findMany({
+      where: { resolvedAt: null, ...(owner ? {} : { workerId: user.id }) },
+      include: { worker: { select: { name: true } }, day: { select: { referenceNo: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    db.stockTake.count({ where: { status: "PENDING", ...(owner ? {} : { conductedBy: user.id }) } }),
+    db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, ...(owner ? {} : { sale: { workerId: user.id } }) } }),
+  ]);
+  const [cash, movements, staff] = active ? await Promise.all([
+    dayCashSummary(db, active, user.id),
+    dayMovements(db, active.id),
+    owner ? db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [user],
+  ]) : [[], [], []];
+  const visibleCash = owner ? cash : cash.filter(row => row.workerId === user.id);
+  const cashiers = new Map(staff.map(row => [row.id, { id: row.id, name: row.name, expectedMinor: 0 }]));
+  for (const row of visibleCash) cashiers.set(row.workerId, { id: row.workerId, name: row.name, expectedMinor: row.expectedMinor });
+  const stockSheet = products.map(({ brand, sizeKg, ...row }) => ({ ...row, label: `${brand.name} ${sizeKg} kg` }));
+
+  return (
+    <main className="shell">
+      {owner && <BossHeader name={user.name} active="operations" />}
+      <div className="content cash-workspace">
+      <div className="page-title-row"><h1 className="page-title">Daily operations</h1><Link className="secondary" href={owner ? "/dashboard" : "/pos"}>Back to workspace</Link></div>
+      <section className="card cash-list">
+        <h2>{active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>
+        {active && <p>{active.referenceNo} · Opened by {active.openedBy.name} · {stamp(active.openedAt)} · Opening count {active.opening.auditCode}</p>}
+        {!active && today?.closedAt && <Link className="table-link" href={`/operations/${today.id}`}>Open today’s closing report</Link>}
+        <nav className="payment-filters" aria-label="Open operations issues">
+          <Link href={owner ? "/stock-counts?view=pending" : "/stock-counts"}>Stock counts awaiting review ({openStock})</Link>
+          {owner ? <Link href="/dashboard/payments?view=pending">Paybill awaiting review ({openPaybill})</Link> : <span>Your Paybill awaiting review ({openPaybill})</span>}
+          <a href="#cash-discrepancies">Open cash issues ({issues.length})</a>
+        </nav>
+      </section>
+      {active ? <>
+        <section className="card cash-list"><h2>Session cash and payments</h2><DayCashBreakdown rows={visibleCash} /></section>
+        <section className="card cash-list"><h2>Session stock activity</h2>
+          <details><summary>Opening stock balances</summary><div className="table-wrap"><table>
+            <thead><tr><th>SKU</th><th>Full expected / counted</th><th>Empty expected / counted</th></tr></thead>
+            <tbody>{active.opening.items.map(item => <tr key={item.id}><td>{item.product.brand.name} {item.product.sizeKg} kg</td>
+              <td>{item.expectedFull} / {item.countedFull}</td><td>{item.expectedEmpty} / {item.countedEmpty}</td></tr>)}</tbody>
+          </table></div></details>
+          <DayStockMovements rows={movements} />
+        </section>
+        <div className="cash-layout">
+          <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
+          <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />
+        </div>
+      </> : !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
+      <section id="cash-discrepancies" className="card cash-list">
+        <h2>Unresolved cash discrepancies</h2>
+        {issues.length ? issues.map(issue => (
+          <article className="cash-record" key={issue.id}>
+            <h3>{issue.worker.name} · {issue.day.referenceNo}</h3>
+            <p>{issue.actualMinor === null ? "Physical cash count missing" : issue.varianceMinor !== null && issue.varianceMinor < 0 ? "Cash shortage" : "Cash excess"}</p>
+            <p>Expected {formatMinor(issue.expectedMinor)}{issue.actualMinor !== null && ` · Counted ${formatMinor(issue.actualMinor)}`}{issue.varianceMinor !== null && ` · Variance ${formatMinor(issue.varianceMinor)}`}</p>
+            {issue.explanation && <p>{issue.explanation}</p>}
+            {owner && <CashVarianceReview id={issue.id} />}
+          </article>
+        )) : <p className="subtle">No unresolved cash discrepancies.</p>}
+      </section>
+      </div>
+      <section className="card cash-list">
+        <h2>Closing reports</h2>
+        {days.length ? days.slice(0, RECORD_PAGE_SIZE).map(day => (
+          <article className="cash-record" key={day.id}>
+            <Link className="table-link" href={`/operations/${day.id}`}>{day.referenceNo}</Link> · {stamp(day.openedAt)}
+            {day.exceptionNote && <p>Closed with an exception</p>}
+          </article>
+        )) : <p className="subtle">No closing reports on this page.</p>}
+        <RecordPagination page={page} hasMore={days.length > RECORD_PAGE_SIZE} href={next => `/operations?page=${next}`} />
+      </section>
+    </main>
+  );
+}

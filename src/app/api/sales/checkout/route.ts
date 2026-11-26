@@ -9,6 +9,7 @@ import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePay
 import { calculateDiscount } from "@/lib/discounts";
 import { loadSaleOrder, orderSchema, saleOrderError } from "@/lib/sale-order";
 import { recordStockMovement, stockIssue } from "@/lib/stock-ledger";
+import { activeBusinessDay } from "@/lib/active-business-day";
 
 const checkoutSchema = orderSchema.extend({
   requestId: z.uuid(),
@@ -100,10 +101,12 @@ export async function POST(request: Request) {
       if (payment.method === "MPESA_PAYBILL" && payment.receivedMinor !== amountMinor) throw new Error("PAYBILL_AMOUNT_MISMATCH");
       const { businessName, receiptContact, receiptAddress } = await tx.businessSettings.findUniqueOrThrow({ where: { id: BUSINESS_SETTINGS_ID } });
       const receiptNo = receiptCode();
+      const day = await activeBusinessDay(tx);
       const created = await tx.sale.create({
         data: {
           receiptNo, clientId: client.id, workerId: session.id, totalAmount: subtotalMinor / 100,
           paymentMethod: payment.method, status: "COMPLETED", completedAt: new Date(),
+          businessDayId: day?.id,
           items: { create: saleLines },
         },
         select: { id: true, receiptNo: true },

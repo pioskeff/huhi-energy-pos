@@ -3,9 +3,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-export function StockCountForm({ products }: { products: {
+export function StockCountForm({ products, operation }: { products: {
   id: string; label: string; fullQty: number; emptyQty: number; stockVersion: number;
-}[] }) {
+}[]; operation?: { action: "OPEN" } | { action: "CLOSE"; dayId: string } }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -24,18 +24,24 @@ export function StockCountForm({ products }: { products: {
         countedFull: Number(values.get(`full-${product.id}`)),
         countedEmpty: Number(values.get(`empty-${product.id}`)),
       })),
+      ...operation,
+      ...(operation?.action === "CLOSE" ? { exceptionNote: String(values.get("exceptionNote") ?? "") } : {}),
     };
     setBusy(true); setError(""); setMessage("");
     try {
       const input = JSON.stringify(payload);
       if (attempt.current?.input !== input) attempt.current = { input, id: crypto.randomUUID() };
-      const response = await fetch("/api/inventory/stock-take", {
+      const response = await fetch(operation ? "/api/operations" : "/api/inventory/stock-take", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, requestId: attempt.current.id }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.stockTake) throw new Error(data?.error ?? "Could not save the count. Retry the same submission.");
-      setMessage(`${data.stockTake.auditCode} saved. ${data.stockTake.status === "PENDING" ? "Variances sent to the owner." : "Counts matched."}`);
+      if (!response.ok || (operation ? !data?.id : !data?.stockTake)) throw new Error(data?.error ?? "Could not save the count. Retry the same submission.");
+      if (operation?.action === "CLOSE") {
+        router.push(`/operations/${data.id}`);
+        return;
+      }
+      setMessage(operation ? `${data.referenceNo} opened.` : `${data.stockTake.auditCode} saved. ${data.stockTake.status === "PENDING" ? "Variances sent to the owner." : "Counts matched."}`);
       attempt.current = null;
       form.reset();
       router.refresh();
@@ -46,9 +52,11 @@ export function StockCountForm({ products }: { products: {
     }
   }
 
+  const title = operation?.action === "OPEN" ? "Start Day" : operation?.action === "CLOSE" ? "End Day" : "Submit a physical count";
+
   return (
     <form className="card cash-form" onSubmit={submit}>
-      <h2>Submit a physical count</h2>
+      <h2>{title}</h2>
       <p className="subtle">Count serviceable full and empty cylinders. Add an observation if any count differs.</p>
       <fieldset className="payment-entry" disabled={busy || !products.length}>
         <div className="table-wrap"><table>
@@ -62,7 +70,11 @@ export function StockCountForm({ products }: { products: {
           ))}</tbody>
         </table></div>
         <label className="form-label">Observations<input name="notes" maxLength={500} /></label>
-        <button type="submit" className="primary">{busy ? "Saving…" : "Submit count"}</button>
+        {operation?.action === "CLOSE" && <label className="form-label">Closing exception
+          <input name="exceptionNote" maxLength={500} placeholder="Explain unresolved discrepancies or payment checks if applicable" />
+          <span className="subtle">By closing with a note, you authorize closing the day and leave those issues open for review.</span>
+        </label>}
+        <button type="submit" className="primary">{busy ? "Saving…" : operation ? title : "Submit count"}</button>
       </fieldset>
       {!products.length && <p className="subtle">Add an active SKU before submitting a count.</p>}
       {message && <p role="status">{message}</p>}

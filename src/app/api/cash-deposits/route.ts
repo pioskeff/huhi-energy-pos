@@ -7,6 +7,7 @@ import { nairobiDateCode } from "@/lib/business-time";
 import { db } from "@/lib/db";
 import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePaymentReference, uniqueConflict } from "@/lib/payment-records";
 import { parseNairobiDepositTime, workerCashTotals } from "@/lib/worker-cash";
+import { activeBusinessDay } from "@/lib/active-business-day";
 
 const schema = z.object({
   requestId: z.uuid(),
@@ -73,12 +74,14 @@ export async function POST(request: Request) {
       if (cashDepositDestination !== fields.destination) throw new Error("DEPOSIT_DESTINATION_CHANGED");
       const { outstandingMinor } = await workerCashTotals(worker.id, tx);
       if (fields.amountMinor > outstandingMinor) throw new Error("DEPOSIT_EXCEEDS_BALANCE");
+      const day = await activeBusinessDay(tx);
 
       const deposit = await tx.cashDeposit.create({
         data: {
           ...fields, depositedAt: date, requestId, requestHash, workerId: worker.id,
           referenceNo: `DEP-${nairobiDateCode(date)}-${randomBytes(5).toString("hex").toUpperCase()}`,
           evidence: bytes ? new Uint8Array(bytes) : null, evidenceType: evidence?.type,
+          businessDayId: day?.id,
         },
         select: { referenceNo: true },
       });

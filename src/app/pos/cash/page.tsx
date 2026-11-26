@@ -33,12 +33,12 @@ export default async function WorkerCashPage({ searchParams }: { searchParams: P
     <main className="content cash-workspace">
       <div className="page-title-row">
         <div><h1 className="page-title">My cash</h1><p className="subtle">Cash collected, deposited, and still in your care.</p></div>
-        <Link className="secondary" href="/pos">Back to POS</Link>
+        <div className="inventory-actions"><Link className="secondary" href="/operations">Daily operations</Link><Link className="secondary" href="/pos">Back to POS</Link></div>
       </div>
       <div className="stat-grid">
         <article className="card stat"><div className="stat-label">Cash collected</div><div className="stat-value">{formatMinor(totals.collectedMinor)}</div></article>
         <article className="card stat"><div className="stat-label">Recorded deposits</div><div className="stat-value">{formatMinor(totals.depositedMinor)}</div></article>
-        <article className="card stat"><div className="stat-label">Verified deposits</div><div className="stat-value">{formatMinor(totals.verifiedMinor)}</div></article>
+        <article className="card stat"><div className="stat-label">Verified deposits</div><div className="stat-value">{formatMinor(totals.verifiedMinor)}</div></article><article className="card stat"><div className="stat-label">Authorized outflows</div><div className="stat-value">{formatMinor(totals.outflowMinor)}</div></article>
         <article className="card stat"><div className="stat-label">Outstanding cash</div><div className="stat-value">{formatMinor(totals.outstandingMinor)}</div></article>
       </div>
       <div className="cash-layout">

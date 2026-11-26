@@ -52,6 +52,8 @@ Use only demo records during the walkthrough. Do not enter actual customer infor
 - [ ] Boss logs supplier refill exchange and new-stock purchase; verify dual-balance deltas.
 - [ ] Worker submits a count for all active SKUs. Boss reviews the variances and verifies only an explicit approval updates stock and writes an adjustment.
 - [ ] Boss records a purchase with costs and a supplier exchange across SKUs, then verifies a unit cost edit leaves an earlier sale's recorded cost unchanged.
+- [ ] Start a yard session, confirm a second start is blocked, and record a cash sale, a deposit and a manual Paybill sale.
+- [ ] Save physical cash and closing stock counts. Close with an explained discrepancy and check that the report, carried cash and unresolved issues agree. Verify the worker sees only their own cash and the owner can resolve cash issues.
 - [ ] Boss adds a brand with both sizes; it appears on Worker POS and is included in reports.
 - [ ] Boss edits refill and outright prices; Worker POS shows the new prices after refresh, stale open carts are blocked, and previous receipts retain their original prices.
 - [ ] Boss checks Daily/Weekly/Monthly/Yearly analytics, Q4 and yearly report totals, print output, and CSV download.

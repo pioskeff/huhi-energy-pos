@@ -3,16 +3,9 @@ import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
-import { MAX_STOCK, stockReference } from "@/lib/stock-ledger";
+import { countIssue, physicalCountSchema, savePhysicalCount } from "@/lib/physical-counts";
 
-const count = z.number().int().min(0).max(MAX_STOCK);
-const schema = z.object({
-  requestId: z.uuid(),
-  notes: z.string().trim().max(500),
-  items: z.array(z.object({
-    productId: z.string().min(1).max(100), expectedVersion: z.number().int().min(0).max(2_147_483_647), countedFull: count, countedEmpty: count,
-  })).min(1).max(1000),
-});
+const schema = physicalCountSchema.extend({ requestId: z.uuid() });
 
 export async function POST(request: Request) {
   const worker = await getActiveSession();
@@ -34,35 +27,15 @@ export async function POST(request: Request) {
   try {
     const previous = await existing();
     if (previous) return previous;
-    const stockTake = await db.$transaction(async tx => {
-      const products = await tx.gasProduct.findMany({ where: { brand: { isActive: true } } });
-      if (products.length !== submitted.size || products.some(product => submitted.get(product.id)?.expectedVersion !== product.stockVersion)) {
-        throw new Error("COUNT_STALE");
-      }
-      const lines = products.map(product => {
-        const { countedFull, countedEmpty } = submitted.get(product.id)!;
-        return {
-          productId: product.id, expectedFull: product.fullQty, countedFull, varianceFull: countedFull - product.fullQty,
-          expectedEmpty: product.emptyQty, countedEmpty, varianceEmpty: countedEmpty - product.emptyQty,
-          expectedVersion: product.stockVersion, estimatedFullUnitCostMinor: product.outrightCostMinor,
-          costEstimated: product.costEstimated,
-        };
-      });
-      const requiresReview = lines.some(line => line.varianceFull !== 0 || line.varianceEmpty !== 0);
-      if (requiresReview && !notes) throw new Error("COUNT_REASON");
-      return tx.stockTake.create({ data: {
-        auditCode: stockReference("AUD"), conductedBy: worker.id, requestId, requestHash, notes: notes || null,
-        status: requiresReview ? "PENDING" : "MATCHED", items: { create: lines },
-      }, select: { auditCode: true, status: true } });
-    });
+    const stockTake = await db.$transaction(tx => savePhysicalCount(tx, { notes, items }, worker.id, { requestId, requestHash }));
     return NextResponse.json({ stockTake }, { status: 201 });
   } catch (error) {
     if (uniqueConflict(error)) {
       const previous = await existing();
       if (previous) return previous;
     }
-    if (error instanceof Error && error.message === "COUNT_STALE") return NextResponse.json({ error: "Stock changed after this sheet was loaded. Reload it and recount." }, { status: 409 });
-    if (error instanceof Error && error.message === "COUNT_REASON") return NextResponse.json({ error: "Enter what you observed for the variance." }, { status: 400 });
+    const issue = countIssue(error);
+    if (issue) return NextResponse.json({ error: issue.error }, { status: issue.status });
     throw error;
   }
 }

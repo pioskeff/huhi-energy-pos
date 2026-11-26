@@ -103,6 +103,14 @@ model User {
   inventoryEntries InventoryEntry[]
   costChanges StockCostChange[]
   reviewedCounts StockTake[] @relation("StockTakeReviewer")
+  openedDays BusinessDay[] @relation("DayOpener")
+  closedDays BusinessDay[] @relation("DayCloser")
+  dayCashCounts DayCashCount[] @relation("CountCashier")
+  recordedCashCounts DayCashCount[] @relation("CashCounter")
+  cashVariances CashVariance[] @relation("VarianceCashier")
+  resolvedVariances CashVariance[] @relation("VarianceReviewer")
+  cashOutflows CashOutflow[] @relation("OutflowCashier")
+  approvedOutflows CashOutflow[] @relation("OutflowApprover")
   createdAt    DateTime        @default(now())
 }
 
@@ -188,11 +196,14 @@ model Sale {
   mpesaLog      MpesaLog?
   payment       SalePayment?
   discount      DiscountRequest?
+  businessDayId String?
+  businessDay   BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
   createdAt     DateTime      @default(now())
   completedAt   DateTime?
 
   @@index([status, createdAt])
   @@index([workerId, createdAt])
+  @@index([businessDayId])
 }
 
 model DiscountRequest {
@@ -281,8 +292,11 @@ model CashDeposit {
   evidenceType    String?
   status          DepositStatus   @default(RECORDED)
   reviews         CashDepositReview[]
+  businessDayId   String?
+  businessDay     BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
 
   @@index([workerId, status])
+  @@index([businessDayId])
 }
 
 model CashDepositReview {
@@ -346,8 +360,11 @@ model StockMovement {
   damagedFullDelta Int @default(0)
   damagedEmptyDelta Int @default(0)
   createdAt   DateTime     @default(now())
+  businessDayId String?
+  businessDay BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
 
   @@index([productId, createdAt])
+  @@index([businessDayId])
 }
 
 model StockTake {
@@ -364,7 +381,98 @@ model StockTake {
   reviewedAt  DateTime?
   reviewNote  String?
   items       StockTakeItem[]
+  openingFor  BusinessDay? @relation("OpeningCount")
+  closingFor  BusinessDay? @relation("ClosingCount")
   createdAt   DateTime        @default(now())
+}
+
+model BusinessDay {
+  id            String   @id @default(cuid())
+  referenceNo   String   @unique
+  dayKey        String   @unique
+  activeYard    String?  @unique
+  openedById    String
+  openedBy      User     @relation("DayOpener", fields: [openedById], references: [id], onDelete: Restrict)
+  openedAt      DateTime @default(now())
+  closedById    String?
+  closedBy      User?    @relation("DayCloser", fields: [closedById], references: [id], onDelete: Restrict)
+  closedAt      DateTime?
+  openingId     String   @unique
+  opening       StockTake @relation("OpeningCount", fields: [openingId], references: [id], onDelete: Restrict)
+  closingId     String?  @unique
+  closing       StockTake? @relation("ClosingCount", fields: [closingId], references: [id], onDelete: Restrict)
+  openRequestId String   @unique
+  openHash      String
+  closeRequestId String? @unique
+  closeHash     String?
+  openingCash   Json
+  closeSnapshot Json?
+  exceptionNote String?
+  sales         Sale[]
+  deposits      CashDeposit[]
+  movements     StockMovement[]
+  cashCounts    DayCashCount[]
+  cashVariances CashVariance[]
+  cashOutflows  CashOutflow[]
+}
+
+model DayCashCount {
+  id            String @id @default(cuid())
+  requestId     String @unique
+  requestHash   String
+  dayId         String
+  day           BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  workerId      String
+  worker        User @relation("CountCashier", fields: [workerId], references: [id], onDelete: Restrict)
+  recordedById  String
+  recordedBy    User @relation("CashCounter", fields: [recordedById], references: [id], onDelete: Restrict)
+  expectedMinor Int
+  actualMinor   Int
+  note          String?
+  createdAt     DateTime @default(now())
+
+  @@index([dayId, workerId, createdAt])
+}
+
+model CashVariance {
+  id            String @id @default(cuid())
+  dayId         String
+  day           BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  workerId      String
+  worker        User @relation("VarianceCashier", fields: [workerId], references: [id], onDelete: Restrict)
+  expectedMinor Int
+  actualMinor   Int?
+  varianceMinor Int?
+  explanation   String?
+  createdAt     DateTime @default(now())
+  resolvedAt    DateTime?
+  resolvedById  String?
+  resolvedBy    User? @relation("VarianceReviewer", fields: [resolvedById], references: [id], onDelete: Restrict)
+  resolutionNote String?
+
+  @@unique([dayId, workerId])
+  @@index([resolvedAt])
+}
+
+model CashOutflow {
+  id            String @id @default(cuid())
+  requestId     String @unique
+  requestHash   String
+  referenceNo   String @unique
+  externalReference String
+  workerId      String
+  worker        User @relation("OutflowCashier", fields: [workerId], references: [id], onDelete: Restrict)
+  approvedById  String
+  approvedBy    User @relation("OutflowApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  dayId         String
+  day           BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  amountMinor   Int
+  kind          String
+  note          String
+  createdAt     DateTime @default(now())
+
+  @@unique([workerId, kind, externalReference])
+  @@index([dayId])
 }
 
 model StockTakeItem {

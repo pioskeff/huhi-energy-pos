@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { MovementType, Prisma } from "@prisma/client";
 import { nairobiDateCode } from "@/lib/business-time";
+import { activeBusinessDay } from "@/lib/active-business-day";
 
 export const MAX_STOCK = 1_000_000;
 
@@ -42,9 +43,11 @@ export async function recordStockMovement(tx: Prisma.TransactionClient, movement
     },
   });
   if (!updated.count) throw new Error("STOCK_CHANGED");
+  const day = await activeBusinessDay(tx);
   await tx.stockMovement.create({ data: {
     ...movement, fullBefore: current.fullQty, fullAfter, emptyBefore: current.emptyQty, emptyAfter,
     damagedFullDelta, damagedEmptyDelta,
+    businessDayId: day?.id,
   } });
 }
 

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
+import { DayStatus } from "@/components/day-status";
 import { LogoutButton } from "@/components/logout-button";
 import { PosWorkspace, type RestoredDiscount } from "@/components/pos-workspace";
 import { getActiveSession } from "@/lib/auth";
@@ -7,12 +8,13 @@ import { db } from "@/lib/db";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { discountStatusSelect, isCurrentDiscount } from "@/lib/discounts";
 import { discountLinesSchema } from "@/lib/sale-order";
+import { activeBusinessDay } from "@/lib/active-business-day";
 
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ discount?: string | string[] }> }) {
   const session = await getActiveSession();
   if (!session) redirect("/login");
   const { discount } = await searchParams;
-  const [products, settings, saved] = await Promise.all([
+  const [products, settings, saved, day] = await Promise.all([
     db.gasProduct.findMany({
       where: { brand: { isActive: true } },
       select: { id: true, sizeKg: true, refillPrice: true, outrightPrice: true, fullQty: true, reservedQty: true, emptyQty: true,
@@ -27,6 +29,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
       where: { id: discount, workerId: session.id, status: { in: ["PENDING", "APPROVED"] } },
       select: { ...discountStatusSelect, lines: true, orderHash: true, clientId: true, client: true },
     }) : null,
+    activeBusinessDay(db),
   ]);
   let restored: RestoredDiscount | undefined;
   if (saved && await isCurrentDiscount(db, saved)) {
@@ -43,6 +46,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   }
   return <main className="shell pos-shell">
     <header className="topbar"><Brand /><div className="user-chip"><span>Delivery terminal</span><span className="avatar">{session.name.slice(0, 1).toUpperCase()}</span><strong className="worker-name">{session.name}</strong><LogoutButton /></div></header>
+    <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
     <PosWorkspace
       products={products}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}

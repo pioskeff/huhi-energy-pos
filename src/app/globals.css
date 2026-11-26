@@ -244,6 +244,13 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
 .payment-filters, .record-pagination { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
 .payment-filters a[aria-current] { color: #477d20; font-weight: 700; }
 .receipt-page { max-width: 700px; margin: 0 auto; padding: 20px 14px; }
+.closing-report { max-width: 980px; }
+.closing-report section { margin-top: 22px; }
+.session-strip { padding: 8px 16px; text-align: center; background: #f0f9e9; font-size: 13px; }
+.operations-cash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 16px; }
+.operations-totals { margin: 0; }
+.operations-totals div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
+.operations-totals dd { margin: 0; font-weight: 600; text-align: right; }
 .receipt-tools { margin-bottom: 14px; }
 .receipt-paper { padding: clamp(16px, 5vw, 40px); border-top: 4px solid var(--huhi-red); overflow: hidden; }
 .receipt-paper-header { justify-content: flex-start; margin-bottom: 22px; }
