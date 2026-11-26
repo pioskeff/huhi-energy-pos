@@ -1,13 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SHOW_INTRO_AFTER_LOGIN_EVENT, SHOW_INTRO_AFTER_LOGIN_KEY } from "@/lib/launch-intro";
 
 export function LaunchIntro() {
   const [visible, setVisible] = useState(false);
+  const playbackTimeout = useRef<number | undefined>(undefined);
+  const introTimeout = useRef<number | undefined>(undefined);
+
+  const stopIntro = useCallback(() => {
+    window.clearTimeout(playbackTimeout.current);
+    window.clearTimeout(introTimeout.current);
+    setVisible(false);
+  }, []);
 
   useEffect(() => {
-    let timeout: number | undefined;
     const startIntro = () => {
       try {
         window.sessionStorage.removeItem(SHOW_INTRO_AFTER_LOGIN_KEY);
@@ -16,9 +23,11 @@ export function LaunchIntro() {
       }
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+      window.clearTimeout(playbackTimeout.current);
+      window.clearTimeout(introTimeout.current);
       setVisible(true);
-      if (timeout) window.clearTimeout(timeout);
-      timeout = window.setTimeout(() => setVisible(false), 4500);
+      playbackTimeout.current = window.setTimeout(stopIntro, 1400);
+      introTimeout.current = window.setTimeout(stopIntro, 3500);
     };
 
     let shouldShow = false;
@@ -31,9 +40,10 @@ export function LaunchIntro() {
     window.addEventListener(SHOW_INTRO_AFTER_LOGIN_EVENT, startIntro);
     return () => {
       window.removeEventListener(SHOW_INTRO_AFTER_LOGIN_EVENT, startIntro);
-      if (timeout) window.clearTimeout(timeout);
+      window.clearTimeout(playbackTimeout.current);
+      window.clearTimeout(introTimeout.current);
     };
-  }, []);
+  }, [stopIntro]);
 
   if (!visible) return null;
 
@@ -46,8 +56,9 @@ export function LaunchIntro() {
           muted
           playsInline
           preload="auto"
-          onEnded={() => setVisible(false)}
-          onError={() => setVisible(false)}
+          onPlaying={() => window.clearTimeout(playbackTimeout.current)}
+          onEnded={stopIntro}
+          onError={stopIntro}
           aria-hidden="true"
         >
           <source src="/brand/huhi-intro.mp4" type="video/mp4" />
@@ -55,7 +66,7 @@ export function LaunchIntro() {
         <div className="launch-intro-name">HUHI <span>ENERGY</span></div>
         <div className="launch-intro-caption">Sales · Payments · Stock</div>
       </div>
-      <button type="button" className="launch-intro-skip" onClick={() => setVisible(false)}>
+      <button type="button" className="launch-intro-skip" onClick={stopIntro}>
         Skip intro
       </button>
     </section>

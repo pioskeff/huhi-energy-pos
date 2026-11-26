@@ -54,6 +54,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <PrintButton />
         </div>
       </div>
+      {period.from <= period.now && <div className="stat-grid business-stats">
+        {cards.map(card => <div className="card stat" key={card.label}>
+          <div className="stat-label">{card.label}</div><div className="stat-value">{card.value}</div>
+          {card.foot && <div className="subtle">{card.foot}</div>}
+        </div>)}
+      </div>}
       <DateFilter action="/dashboard/reports" period={period} filters={filters} allDates={false} invalid={!validated} button="Run report">
         <label className="form-label">Rank customers by<select name="rank" defaultValue={rank}>
           <option value="revenue">Net revenue</option><option value="units">Cylinders</option><option value="kg">Kilograms</option>
@@ -63,12 +69,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <option value="revenue">Net revenue</option><option value="units">Cylinders</option><option value="kg">Kilograms</option>
         </select></label>
       </DateFilter>
-      {period.from <= period.now && <div className="stat-grid business-stats">
-        {cards.map(card => <div className="card stat" key={card.label}>
-          <div className="stat-label">{card.label}</div><div className="stat-value">{card.value}</div>
-          {card.foot && <div className="subtle">{card.foot}</div>}
-        </div>)}
-      </div>}
       <nav className="business-index report-actions" aria-label="Report sections">
         {report.tables.map(table => <a key={table.id} href={`#${table.id}`}>{table.title}</a>)}
       </nav>

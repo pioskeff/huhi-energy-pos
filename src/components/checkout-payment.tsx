@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatMinor, parseKes } from "@/lib/money";
 import type { SaleOrder } from "@/lib/sale-order";
 
@@ -25,6 +25,8 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
   const [busy, setBusy] = useState(false);
   const [retryOnly, setRetryOnly] = useState(false);
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const attempt = useRef<string | null>(null);
   const receivedMinor = parseKes(amount);
   const validAmount = receivedMinor !== null && (method === "CASH" ? receivedMinor >= totalMinor : receivedMinor === totalMinor);
@@ -35,6 +37,22 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
   const validReturns = !refills || returnMode === "none" || (returnMode === "received" && returns.length > 0 &&
     returned.every(line => line.productId && Number.isInteger(line.quantity) && line.quantity > 0) &&
     new Set(returned.map(line => line.productId)).size === returned.length && returnedCount <= refills);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    titleRef.current?.focus({ preventScroll: true });
+    return () => { dialog.close(); };
+  }, []);
+
+  function changeMethod(next: typeof method) {
+    if (next === method) return;
+    setMethod(next);
+    setConfirmed(false);
+    setAmount("");
+    setError("");
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,12 +92,22 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
   }
 
   return (
-    <div className="modal-backdrop">
-      <form className="client-modal card" onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="checkout-payment-title">
-        <h2 id="checkout-payment-title">Record payment</h2>
-        <p className="subtle">Amount due {formatMinor(totalMinor)}</p>
-        {discount && <p className="subtle">Includes an owner discount of {formatMinor(discount.amountMinor)}.</p>}
+    <dialog ref={dialogRef} className="checkout-dialog card" aria-labelledby="checkout-payment-title" onCancel={event => {
+      event.preventDefault();
+      if (!busy && !retryOnly) onClose();
+    }}>
+      <form className="checkout-form" onSubmit={submit}>
+        <header className="checkout-dialog-header">
+          <h2 id="checkout-payment-title" ref={titleRef} tabIndex={-1}>Record payment</h2>
+          <div><span>Amount due</span><strong>{formatMinor(totalMinor)}</strong></div>
+          {discount && <p className="subtle">Includes an owner discount of {formatMinor(discount.amountMinor)}.</p>}
+        </header>
+        <div className="checkout-dialog-body">
         <fieldset className="payment-entry" disabled={busy || retryOnly}>
+          <div className="checkout-methods" role="group" aria-label="Payment method">
+            <button type="button" className="secondary" aria-pressed={!isPaybill} onClick={() => changeMethod("CASH")}>Cash</button>
+            <button type="button" className="secondary" aria-pressed={isPaybill} onClick={() => changeMethod("MPESA_PAYBILL")}>M-Pesa Paybill</button>
+          </div>
           {refills > 0 && (
             <div className="checkout-empties">
               <label className="form-label">Actual empty shells received
@@ -103,7 +131,7 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
                         </select>
                       </label>
                       <label className="form-label">Quantity
-                        <input type="number" min={1} max={refills} required value={line.quantity} onChange={event => setReturns(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row))} />
+                        <input type="number" inputMode="numeric" min={1} max={refills} required value={line.quantity} onChange={event => setReturns(current => current.map((row, i) => i === index ? { ...row, quantity: event.target.value } : row))} />
                       </label>
                       <button type="button" className="secondary" onClick={() => setReturns(current => current.filter((_, i) => i !== index))}>Remove</button>
                     </div>
@@ -115,22 +143,12 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
               )}
             </div>
           )}
-          <label className="form-label">Payment method
-            <select value={method} onChange={event => {
-              setMethod(event.target.value === "MPESA_PAYBILL" ? "MPESA_PAYBILL" : "CASH");
-              setConfirmed(false);
-              setAmount("");
-              setError("");
-            }}>
-              <option value="CASH">Cash</option>
-              <option value="MPESA_PAYBILL">M-Pesa Paybill</option>
-            </select>
-          </label>
           {isPaybill && (
             <>
               <p>{paybill.number ? <>Paybill <strong>{paybill.number}</strong>{paybill.account && <> · {paybill.account}</>}</> : "Use HUHI’s existing Paybill details."}</p>
               <label className="form-label">M-Pesa transaction reference
-                <input required value={referenceCode} maxLength={24} onChange={event => { setReferenceCode(event.target.value.toUpperCase()); setConfirmed(false); }} />
+                <input required value={referenceCode} maxLength={24} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                  onChange={event => { setReferenceCode(event.target.value.toUpperCase()); setConfirmed(false); }} />
               </label>
               <label className="form-label">Confirmation source
                 <select value={source} onChange={event => { setSource(event.target.value === "CUSTOMER" ? "CUSTOMER" : "BUSINESS"); setConfirmed(false); }}>
@@ -139,28 +157,38 @@ export function CheckoutPayment({ order, totalMinor, paybill, discount, returnPr
                 </select>
               </label>
               {source === "CUSTOMER" && <p className="subtle">The owner will need to reconcile this payment against HUHI’s records.</p>}
-              <label className="form-label">Payer phone (optional)<input value={payerPhone} maxLength={22} inputMode="tel" onChange={event => setPayerPhone(event.target.value)} /></label>
-              <label className="form-label">Notes (optional)<input value={notes} maxLength={500} onChange={event => setNotes(event.target.value)} /></label>
             </>
           )}
           <label className="form-label">{isPaybill ? "Paybill amount received (KES)" : "Cash received (KES)"}
-            <input required inputMode="decimal" value={amount} onChange={event => { setAmount(event.target.value); setConfirmed(false); }} />
+            <input required inputMode="decimal" autoComplete="off" value={amount} onChange={event => { setAmount(event.target.value); setConfirmed(false); }} />
           </label>
-          {receivedMinor !== null && !isPaybill && validAmount && <p>Change <strong>{formatMinor(receivedMinor - totalMinor)}</strong></p>}
+          {!isPaybill && <div className="checkout-cash-tools">
+            <button type="button" className="secondary" onClick={() => {
+              setAmount(String(totalMinor / 100));
+              setConfirmed(false);
+            }}>Use exact amount</button>
+            {receivedMinor !== null && validAmount && <p role="status">Change <strong>{formatMinor(receivedMinor - totalMinor)}</strong></p>}
+          </div>}
           {amount && !validAmount && <p className="error">{isPaybill ? "Enter the exact amount due." : "Enter an amount that covers the order total."}</p>}
+          {isPaybill && <details className="checkout-optional">
+            <summary>Payer details (optional)</summary>
+            <label className="form-label">Payer phone<input value={payerPhone} maxLength={22} inputMode="tel" autoComplete="off" onChange={event => setPayerPhone(event.target.value)} /></label>
+            <label className="form-label">Notes<input value={notes} maxLength={500} onChange={event => setNotes(event.target.value)} /></label>
+          </details>}
           <label className="check-label">
             <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
             {isPaybill ? "I checked the M-Pesa confirmation." : "I received the cash."}
           </label>
         </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="modal-actions">
+        </div>
+        <div className="checkout-dialog-actions">
           <button type="button" className="secondary" onClick={onClose} disabled={busy || retryOnly}>Back</button>
           <button type="submit" className="primary" disabled={busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())}>
             {busy ? "Recording…" : retryOnly ? "Retry checkout" : "Complete sale"}
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }

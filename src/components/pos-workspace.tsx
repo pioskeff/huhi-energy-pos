@@ -225,10 +225,16 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
       <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/stock-counts">Stock count</Link><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
 
       <div className="client-bar-wrap">
-        <div className={`client-bar ${client ? "client-selected" : ""}`} onClick={() => { setClientSearchOpen(true); setQuery(""); }}>
-          <Search size={19} />{client ? <><div className="client-summary"><strong>{client.name}</strong><span>{client.phone}{client.location ? ` · ${client.location}` : ""}</span></div><button className="clear-client" onClick={event => { event.stopPropagation(); void changeClient(null); }}>Change</button></> : <span>Search clients by name or phone</span>}
+        <div className={`client-bar ${client ? "client-selected" : ""}`}>
+          <button type="button" className="client-search-trigger" aria-expanded={clientSearchOpen} aria-controls="pos-client-picker"
+            onClick={() => { setClientSearchOpen(true); setQuery(""); }}>
+            <Search size={19} aria-hidden="true" />{client
+              ? <span className="client-summary"><strong>{client.name}</strong><span>{client.phone}{client.location ? ` · ${client.location}` : ""}</span></span>
+              : <span>Search clients by name or phone</span>}
+          </button>
+          {client && <button type="button" className="clear-client" onClick={() => void changeClient(null)}>Change</button>}
         </div>
-        {clientSearchOpen && <div className="client-picker card"><div className="picker-search"><Search size={17} /><input autoFocus value={query} onChange={e => { setMatches([]); setQuery(e.target.value); }} placeholder="Name or phone number" /><button className="icon-button" onClick={() => setClientSearchOpen(false)} aria-label="Close client search"><X size={18} /></button></div>
+        {clientSearchOpen && <div id="pos-client-picker" className="client-picker card"><div className="picker-search"><Search size={17} aria-hidden="true" /><input autoFocus type="search" autoComplete="off" aria-label="Client name or phone number" value={query} onChange={e => { setMatches([]); setQuery(e.target.value); }} placeholder="Name or phone number" /><button className="icon-button" onClick={() => setClientSearchOpen(false)} aria-label="Close client search"><X size={18} /></button></div>
           <div className="client-results">{query.trim().length >= 2 && matches.map(match => <button key={match.id} className="client-result" onClick={() => void changeClient(match)}><span className="client-initial">{match.name.slice(0, 1).toUpperCase()}</span><span><strong>{match.name}</strong><small>{match.phone}{match.location ? ` · ${match.location}` : ""}</small></span><span className="client-kind">{match.clientType === "RETAIL" ? "Retail" : "Household"}</span></button>)}{query.trim().length >= 2 && !matches.length && <div className="no-results">No matching clients. Add a new client to continue.</div>}</div>
           <button className="new-client-action" onClick={() => { setClientSearchOpen(false); setNewClientOpen(true); }}><UserRoundPlus size={18} /> Add new client <span>+ New</span></button>
         </div>}
@@ -251,7 +257,7 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
       })}</div>
     </div>
 
-    <aside className={`checkout-panel ${cartOpen ? "cart-expanded" : ""}`}>
+    <aside id="pos-order" className={`checkout-panel ${cartOpen ? "cart-expanded" : ""}`}>
       <div className="cart-head"><div><h2>Order summary</h2><span>{itemCount} cylinder{itemCount === 1 ? "" : "s"} selected</span></div><button className="icon-button mobile-close" onClick={() => setCartOpen(false)} aria-label="Close order"><X /></button></div>
       <div className="cart-client"><span className="client-initial">{client ? client.name.slice(0, 1).toUpperCase() : <UserRoundPlus size={18} />}</span><span>{client ? <><strong>{client.name}</strong><small>{client.phone}</small></> : <span className="subtle">Choose a client to continue</span>}</span><button className="link-button" onClick={() => { setCartOpen(false); setClientSearchOpen(true); setQuery(""); }}>Select</button></div>
       <div className="cart-lines">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-main"><strong>{line.product.brand.name} {line.product.sizeKg} kg</strong><span>{line.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"} · {kes(line.unitPrice)}</span></div><div className="quantity-controls"><button onClick={() => adjust(line.key, -1)} aria-label="Decrease quantity"><Minus size={15} /></button><b>{line.quantity}</b><button onClick={() => adjust(line.key, 1)} aria-label="Increase quantity"><Plus size={15} /></button><button className="delete-line" onClick={() => void removeLine(line.key)} aria-label="Remove item"><Trash2 size={17} /></button></div><strong className="line-subtotal">{kes(line.unitPrice * line.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingBag size={26} /><strong>Your order is empty</strong><span>Tap a cylinder to add it.</span></div>}</div>
@@ -276,11 +282,11 @@ export function PosWorkspace({ products, paybill, canApprove, restored, restoreF
       </div>
     </aside>
 
-    <button className="mobile-cart-trigger" onClick={() => setCartOpen(true)}><span><ShoppingBag size={18} /> {itemCount} items</span><strong>{formatMinor(payableMinor)} · Review order</strong></button>
+    <button className="mobile-cart-trigger" aria-controls="pos-order" aria-expanded={cartOpen} onClick={() => setCartOpen(true)}><span><ShoppingBag size={18} /> {itemCount} items</span><strong>{formatMinor(payableMinor)} · Review order</strong></button>
 
     {newClientOpen && <div className="modal-backdrop" onClick={() => setNewClientOpen(false)}><form className="client-modal card" onClick={e => e.stopPropagation()} onSubmit={event => void saveClient(event)}><button type="button" className="modal-close icon-button" onClick={() => setNewClientOpen(false)} aria-label="Close"><X /></button><div className="eyebrow">Client directory</div><h2>Register a client</h2><p className="subtle">Add the customer now and they’ll be ready for future deliveries.</p>
       <label className="form-label">Full name<input autoFocus required minLength={2} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} placeholder="e.g. Mama Njeri Retail" /></label>
-      <label className="form-label">Kenyan mobile number<input required value={clientForm.phone} onChange={e => setClientForm({ ...clientForm, phone: e.target.value })} placeholder="0712 345 678" /></label>
+      <label className="form-label">Kenyan mobile number<input required type="tel" inputMode="tel" value={clientForm.phone} onChange={e => setClientForm({ ...clientForm, phone: e.target.value })} placeholder="0712 345 678" /></label>
       <label className="form-label">Location <span className="optional">Optional</span><input value={clientForm.location} onChange={e => setClientForm({ ...clientForm, location: e.target.value })} placeholder="Estate or area" /></label>
       <div className="form-label">Client type<div className="type-select"><button type="button" className={clientForm.clientType === "HOUSEHOLD" ? "selected" : ""} onClick={() => setClientForm({ ...clientForm, clientType: "HOUSEHOLD" })}>Household</button><button type="button" className={clientForm.clientType === "RETAIL" ? "selected" : ""} onClick={() => setClientForm({ ...clientForm, clientType: "RETAIL" })}>Retail</button></div></div>
       {error && <p className="pos-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary" onClick={() => setNewClientOpen(false)}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Saving…" : "Save client"}</button></div>

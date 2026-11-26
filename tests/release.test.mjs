@@ -120,6 +120,8 @@ async function release(t) {
     const ok = await request("/api/health", { raw: true });
     assert.match(ok.headers.get("cache-control"), /no-store/);
     assert.equal((await ok.json()).database, "connected");
+    const loginPage = await request("/login", { raw: true });
+    assert.match(await loginPage.text(), /interactive-widget=resizes-content/);
     for (const [name, user] of Object.entries(staff)) {
       const args = ["node_modules/tsx/dist/cli.mjs", "scripts/provision-staff.ts", user.role, `Release ${name}`, user.email, user.phone];
       runNode(args, env, { input: fakePassword + "\n" });
