@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const clients = await db.client.findMany({
     where: { OR: [{ name: { contains: query } }, ...(phonePrefix ? [{ phone: { contains: phonePrefix } }] : [])] },
     select: { id: true, name: true, phone: true, location: true, clientType: true },
-    orderBy: { name: "asc" }, take: 8,
+    orderBy: [{ clientType: "desc" }, { name: "asc" }, { id: "asc" }], take: 8,
   });
   return NextResponse.json({ clients });
 }

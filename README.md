@@ -75,6 +75,14 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - Sales, deposits and stock movements entered while a session is open are assigned to that session. Entries outside a session remain in their respective ledgers. A late deposit is attributed to the session in which it is recorded and retains its actual deposit date separately.
 - Closing reports use the official logo and support printing or saving as PDF. A worker sees their own cash figures in the report. The owner sees all cashiers. Resolving a cash issue records a note and reviewer without changing the saved closing figures.
 
+### V2.1 Phase 6 business performance report
+
+- Open **Reports** as the owner. Choose a daily, Monday–Saturday weekly, calendar monthly or yearly, or custom Nairobi date range. Daily and longer calendar ranges can include Sunday activity. Incomplete periods identify future dates as pending.
+- **Download Excel** uses the report’s selected dates, ranking and share metrics, and cutoff. **Print / Save as PDF** opens the browser’s A4 print preview. The report includes the configured business details and the official HUHI emblem.
+- Enter expenses and cash refunds in **Daily operations → Closing cash** during an open yard session. Record the original receipt and a separate outflow reference for each refund. Linked cash refunds reduce report revenue on the outflow date. Historical unlinked cash refunds remain visible in reconciliation. Staff deposits affect cash balances only.
+- COGS uses the costs saved on completed sale lines. Sample costs are labeled. Missing costs leave profitability unavailable and the known cost subtotal visible. Purchases and additional acquisition costs have their own section.
+- Open **Customers** from Reports for the searchable directory and lifetime purchase and refund history. Report rankings open profiles within the selected date range. The brand chart shows internal share by net revenue, cylinders, or kilograms.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.

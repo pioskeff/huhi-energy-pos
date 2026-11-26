@@ -196,6 +196,7 @@ model Sale {
   mpesaLog      MpesaLog?
   payment       SalePayment?
   discount      DiscountRequest?
+  cashRefunds   CashOutflow[]
   businessDayId String?
   businessDay   BusinessDay? @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
   createdAt     DateTime      @default(now())
@@ -468,11 +469,14 @@ model CashOutflow {
   day           BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
   amountMinor   Int
   kind          String
+  refundSaleId  String?
+  refundSale    Sale? @relation(fields: [refundSaleId], references: [id], onDelete: Restrict)
   note          String
   createdAt     DateTime @default(now())
 
   @@unique([workerId, kind, externalReference])
   @@index([dayId])
+  @@index([refundSaleId])
 }
 
 model StockTakeItem {

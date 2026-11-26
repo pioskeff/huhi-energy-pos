@@ -5,6 +5,7 @@ import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 import { amountMinorSchema, requestFingerprint, uniqueConflict } from "@/lib/payment-records";
+import { saleNetMinor } from "@/lib/sale-totals";
 import { stockReference } from "@/lib/stock-ledger";
 import { workerCashTotals } from "@/lib/worker-cash";
 
@@ -16,7 +17,8 @@ const common = {
 const schema = z.discriminatedUnion("action", [
   z.object({ ...common, action: z.literal("COUNT"), expectedMinor: z.number().int().min(0).max(MAX_MONEY_MINOR), actualMinor: z.number().int().min(0).max(MAX_MONEY_MINOR), note: z.string().trim().max(500) }),
   z.object({ ...common, action: z.literal("OUTFLOW"), amountMinor: amountMinorSchema, kind: z.enum(["EXPENSE", "REFUND"]),
-    note: z.string().trim().min(1).max(500), externalReference: z.string().trim().toUpperCase().min(1).max(80) }),
+    note: z.string().trim().min(1).max(500), externalReference: z.string().trim().toUpperCase().min(1).max(80),
+    receiptNo: z.string().trim().toUpperCase().min(1).max(80).optional() }),
 ]);
 
 export async function POST(request: Request) {
@@ -59,9 +61,22 @@ export async function POST(request: Request) {
         return;
       }
       if (input.amountMinor > outstandingMinor) throw new Error("CASH_EXCEEDED");
+      let refundSaleId: string | undefined;
+      if (input.kind === "REFUND") {
+        const original = input.receiptNo && await tx.sale.findUnique({
+          where: { receiptNo: input.receiptNo },
+          select: { id: true, status: true, paymentMethod: true, totalAmount: true, payment: { select: { amountMinor: true } } },
+        });
+        if (!original || original.status !== "COMPLETED" || original.paymentMethod === "CREDIT") throw new Error("REFUND_RECEIPT");
+        const prior = await tx.cashOutflow.aggregate({
+          where: { refundSaleId: original.id }, _sum: { amountMinor: true },
+        });
+        if ((prior._sum.amountMinor ?? 0) + input.amountMinor > saleNetMinor(original)) throw new Error("REFUND_EXCEEDED");
+        refundSaleId = original.id;
+      }
       await tx.cashOutflow.create({ data: {
         ...base, approvedById: actor.id, referenceNo: stockReference("OUT"),
-        amountMinor: input.amountMinor, kind: input.kind, note: input.note, externalReference: input.externalReference,
+        amountMinor: input.amountMinor, kind: input.kind, note: input.note, externalReference: input.externalReference, refundSaleId,
       } });
     });
     return NextResponse.json({ saved: true }, { status: 201 });
@@ -74,6 +89,8 @@ export async function POST(request: Request) {
       CASH_CHANGED: "The expected cash changed. Reload and recount.",
       CASH_NOTE: "Enter an explanation for the discrepancy or the cash count recorded on another cashier’s behalf.",
       CASH_EXCEEDED: "The authorized outflow exceeds this worker’s outstanding cash.",
+      REFUND_RECEIPT: "Enter the receipt number for a completed, paid sale.",
+      REFUND_EXCEEDED: "The refund exceeds the amount still refundable on that sale.",
     };
     const message = error instanceof Error ? messages[error.message] : undefined;
     if (message) return NextResponse.json({ error: message }, { status: 409 });

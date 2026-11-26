@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { nairobiDateParts, nairobiMidnightUtc } from "@/lib/business-time";
 import { saleNetMinor } from "@/lib/sale-totals";
 import { formatMinor } from "@/lib/money";
 
 export async function GET(request: Request) {
-  const boss = await requireRole("BOSS");
+  const boss = await requireActiveOwner();
   if (!boss) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const params = new URL(request.url).searchParams;
   const type = params.get("type") === "q4" ? "q4" : "yearly";

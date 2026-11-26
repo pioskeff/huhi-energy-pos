@@ -11,6 +11,7 @@ export function OperationsCashForm({ dayId, actorId, cashiers, owner }: {
   const router = useRouter();
   const [workerId, setWorkerId] = useState(actorId);
   const [mode, setMode] = useState<"COUNT" | "OUTFLOW">("COUNT");
+  const [kind, setKind] = useState<"EXPENSE" | "REFUND">("EXPENSE");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -27,7 +28,8 @@ export function OperationsCashForm({ dayId, actorId, cashiers, owner }: {
     const input = {
       dayId, workerId, action: mode, note: String(values.get("note") ?? ""),
       ...(mode === "COUNT" ? { actualMinor: amount, expectedMinor: cashier.expectedMinor }
-        : { amountMinor: amount, kind: values.get("kind"), externalReference: values.get("reference") }),
+        : { amountMinor: amount, kind, externalReference: values.get("reference"),
+          ...(kind === "REFUND" ? { receiptNo: values.get("receiptNo") } : {}) }),
     };
     setBusy(true); setError(""); setNotice("");
     try {
@@ -62,7 +64,8 @@ export function OperationsCashForm({ dayId, actorId, cashiers, owner }: {
         </>}
         {cashier && <p>Expected physical cash <strong>{formatMinor(cashier.expectedMinor)}</strong></p>}
         {mode === "OUTFLOW" && <>
-          <label className="form-label">Category<select name="kind"><option value="EXPENSE">Expense</option><option value="REFUND">Refund paid from cash</option></select></label>
+          <label className="form-label">Category<select value={kind} onChange={event => setKind(event.target.value === "REFUND" ? "REFUND" : "EXPENSE")}><option value="EXPENSE">Expense</option><option value="REFUND">Refund paid from cash</option></select></label>
+          {kind === "REFUND" && <label className="form-label">Original receipt number<input name="receiptNo" maxLength={80} required /></label>}
           <label className="form-label">Reference<input name="reference" maxLength={80} required /></label>
         </>}
         <label className="form-label">{mode === "COUNT" ? "Physical cash counted (KES)" : "Cash paid out (KES)"}<input key={`${workerId}:${mode}`} name="amount" inputMode="decimal" required /></label>

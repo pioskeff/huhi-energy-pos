@@ -1,5 +1,50 @@
 @import "tailwindcss";
 
+.content.business-report { max-width: 1390px; }
+.business-masthead { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 18px; }
+.business-identity { display: flex; align-items: center; gap: 10px; color: #29461e; }
+.business-identity img { object-fit: contain; }
+.business-identity p, .business-period { margin: 4px 0; }
+.business-period { font-weight: 700; }
+.business-masthead .subtle { margin-top: 5px; }
+.business-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.business-actions .secondary { display: inline-flex; align-items: center; text-decoration: none; }
+.business-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 14px 0 22px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.business-filters .form-label { margin: 0; min-width: min(135px, 100%); }
+.business-filters input { min-width: 135px; min-height: 47px; }
+.business-stats .stat { min-width: 0; }
+.business-stats .stat-value { overflow-wrap: anywhere; }
+.business-pending { border-left: 3px solid #bf7626; padding-left: 10px; color: #7c4915; }
+.business-index { display: flex; flex-wrap: wrap; gap: 7px 14px; margin-bottom: 20px; }
+.business-index a { font-size: 13px; color: #3a661b; }
+.business-section { margin: 0 0 14px; scroll-margin-top: 16px; }
+.business-section .section-head { display: grid; gap: 5px; }
+.business-section .section-head p { margin: 0; font-size: 13px; }
+.business-section .report-number { font-variant-numeric: tabular-nums; }
+.business-empty { padding: 12px 22px; }
+.business-chart { display: grid; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: -7px 0 14px; }
+.business-chart-row { display: grid; grid-template-columns: minmax(75px, 1fr) minmax(75px, 5fr) minmax(58px, auto); align-items: center; gap: 10px; font-size: 13px; }
+.business-chart-track { display: block; height: 10px; background: #eff4eb; border-radius: 999px; overflow: hidden; }
+.business-chart-track span { display: block; height: 100%; background: #639c37; }
+@page business-report { size: A4 landscape; margin: 13mm 10mm 16mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); } }
+@media print {
+  .business-report-shell { page: business-report; }
+  .content.business-report { max-width: none; padding: 0; }
+  .business-report .business-actions, .business-report .business-filters { display: none !important; }
+  .business-report .card.business-section { break-inside: auto; border-radius: 0; margin-bottom: 9px; }
+  .business-report .section-head { break-after: avoid; padding: 7px; }
+  .business-report .section-head p { font-size: 10px; }
+  .business-report .table-wrap { overflow: visible; }
+  .business-report table { table-layout: fixed; }
+  .business-report thead { display: table-header-group; }
+  .business-report tr { break-inside: avoid; }
+  .business-report th, .business-report td { white-space: normal; overflow-wrap: anywhere; letter-spacing: normal; padding: 3px 4px; font-size: 8pt; }
+  .business-report .table-link { color: inherit; font-size: inherit; }
+  .business-report .business-chart { print-color-adjust: exact; break-inside: avoid; }
+  .business-report .stat-grid.business-stats { grid-template-columns: repeat(4, 1fr); margin-top: 15px; }
+  .business-report .business-stats .stat { padding: 9px; }
+}
+
 :root {
   --huhi-red: #e31e24;
   --huhi-green: #7ac143;
@@ -446,7 +491,7 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
   .client-modal, .receipt-modal { padding: 25px 20px; }
   .payment-modal { padding: 26px 20px; }
   .boss-topbar { height: auto; min-height: 64px; flex-wrap: wrap; padding: 10px 12px; }
-  .boss-topbar .boss-nav { order: 1; width: 100%; margin: 0; }
+  .boss-topbar .boss-nav { order: 1; width: 100%; margin: 0; flex-wrap: wrap; }
   .boss-topbar .brand-name { font-size: 16px; }
   .boss-topbar .brand-mark { width: 32px; height: 32px; }
   .boss-nav a { padding: 8px 6px; font-size: 10px; }
