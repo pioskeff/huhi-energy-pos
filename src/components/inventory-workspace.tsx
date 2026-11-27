@@ -99,7 +99,7 @@ export function InventoryWorkspace() {
             <tr key={product.id}>
               <td>{label(product)}</td><td>{product.fullQty} / {product.reservedQty}</td><td>{product.emptyQty}</td>
               <td>{product.damagedFullQty} / {product.damagedEmptyQty}</td>
-              <td>{formatMinor(product.refillPrice * 100)} / {formatMinor(product.outrightPrice * 100)}</td>
+              <td>{product.refillPrice && product.outrightPrice ? `${formatMinor(product.refillPrice * 100)} / ${formatMinor(product.outrightPrice * 100)}` : "Prices not set"}</td>
               <td>{formatMinor(product.refillCostMinor)} / {formatMinor(product.outrightCostMinor)}{product.costEstimated && " (sample)"}</td>
               <td><button className="link-button" onClick={() => setEditor({ product, type: "price" })}>Edit prices</button>
                 <button className="link-button" onClick={() => setEditor({ product, type: "cost" })}>Edit costs</button></td>

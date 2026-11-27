@@ -6,8 +6,8 @@ import type { FormEvent } from "react";
 type EditableProduct = { id: string; sizeKg: number; refillPrice: number; outrightPrice: number; brand: { name: string } };
 
 export function PriceEditor({ product, onClose, onSaved }: { product: EditableProduct; onClose: () => void; onSaved: (changed: boolean) => void }) {
-  const [refillPrice, setRefillPrice] = useState(String(product.refillPrice));
-  const [outrightPrice, setOutrightPrice] = useState(String(product.outrightPrice));
+  const [refillPrice, setRefillPrice] = useState(product.refillPrice ? String(product.refillPrice) : "");
+  const [outrightPrice, setOutrightPrice] = useState(product.outrightPrice ? String(product.outrightPrice) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 

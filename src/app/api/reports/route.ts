@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   ]);
   const monthly = months.map(month => ({ month, label: new Date(Date.UTC(year, month, 1)).toLocaleDateString("en-KE", { month: "long", timeZone: "UTC" }), revenue: 0, sales: 0, cylinders: 0 }));
   const monthMap = new Map(monthly.map(item => [item.month, item]));
-  const brandMap = new Map<string, { revenue: number; cylinders: number; kg6: number; kg13: number }>();
+  const brandMap = new Map<string, { revenue: number; cylinders: number; kg6: number; kg13: number; kg50: number }>();
   const workerMap = new Map<string, { name: string; sales: number; revenue: number; cylinders: number }>();
   const clientMap = new Map<string, { name: string; phone: string; sales: number; revenue: number }>();
   let revenue = 0;
@@ -42,10 +42,11 @@ export async function GET(request: Request) {
       cylinders += item.quantity;
       if (month) month.cylinders += item.quantity;
       if (item.itemType === "REFILL_SWAP") refillCylinders += item.quantity; else outrightCylinders += item.quantity;
-      const brand = brandMap.get(item.product.brand.name) ?? { revenue: 0, cylinders: 0, kg6: 0, kg13: 0 };
+      const brand = brandMap.get(item.product.brand.name) ?? { revenue: 0, cylinders: 0, kg6: 0, kg13: 0, kg50: 0 };
       brand.revenue += item.subtotal * 100 - item.discountMinor; brand.cylinders += item.quantity;
       if (item.product.sizeKg === 6) brand.kg6 += item.quantity;
       if (item.product.sizeKg === 13) brand.kg13 += item.quantity;
+      if (item.product.sizeKg === 50) brand.kg50 += item.quantity;
       brandMap.set(item.product.brand.name, brand);
     }
   }
@@ -75,7 +76,11 @@ export async function GET(request: Request) {
   return NextResponse.json({
     type, year, start: start.toISOString(), end: end.toISOString(), revenue: revenue / 100,
     salesCount: sales.length, cylinders, refillCylinders, outrightCylinders,
-    weightSplit: { kg6: brands.reduce((sum, brand) => sum + brand.kg6, 0), kg13: brands.reduce((sum, brand) => sum + brand.kg13, 0) },
+    weightSplit: {
+      kg6: brands.reduce((sum, brand) => sum + brand.kg6, 0),
+      kg13: brands.reduce((sum, brand) => sum + brand.kg13, 0),
+      kg50: brands.reduce((sum, brand) => sum + brand.kg50, 0),
+    },
     monthly: inKes(monthlyWithGrowth), quarterly: inKes(quarterly), brands: inKes(brands),
     workers: inKes(workers), topClients: inKes(topClients), stockVariance: { ...variance, auditCount: audits.length, pendingCount }, insights,
   });

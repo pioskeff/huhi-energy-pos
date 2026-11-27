@@ -27,7 +27,14 @@ export async function PUT(request: Request) {
 
       const updated = await tx.gasProduct.updateMany({
         where: { id: current.id, refillPrice: current.refillPrice, outrightPrice: current.outrightPrice },
-        data: { refillPrice: parsed.data.refillPrice, outrightPrice: parsed.data.outrightPrice },
+        data: {
+          refillPrice: parsed.data.refillPrice,
+          outrightPrice: parsed.data.outrightPrice,
+          ...(current.refillPrice === 0 && current.outrightPrice === 0 && current.costVersion === 0 ? {
+            refillCostMinor: parsed.data.refillPrice * 70,
+            outrightCostMinor: parsed.data.outrightPrice * 70,
+          } : {}),
+        },
       });
       if (updated.count !== 1) throw new Error("PRICE_CHANGED");
 

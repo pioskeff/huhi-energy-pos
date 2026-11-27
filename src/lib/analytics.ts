@@ -53,7 +53,7 @@ export async function getAnalytics(period: Period, now = new Date()) {
   ]);
   const trend = bucketsFor(period, start);
   const brandMap = new Map<string, { revenue: number; volume: number }>();
-  const weightMap = new Map<string, { kg6: number; kg13: number }>();
+  const weightMap = new Map<string, { kg6: number; kg13: number; kg50: number }>();
   let revenue = 0;
   let cylindersSold = 0;
   let refillVolume = 0;
@@ -72,9 +72,10 @@ export async function getAnalytics(period: Period, now = new Date()) {
       const brand = item.product.brand.name;
       const brandStat = brandMap.get(brand) ?? { revenue: 0, volume: 0 };
       brandStat.revenue += item.subtotal * 100 - item.discountMinor; brandStat.volume += item.quantity; brandMap.set(brand, brandStat);
-      const weightStat = weightMap.get(brand) ?? { kg6: 0, kg13: 0 };
+      const weightStat = weightMap.get(brand) ?? { kg6: 0, kg13: 0, kg50: 0 };
       if (item.product.sizeKg === 6) weightStat.kg6 += item.quantity;
       if (item.product.sizeKg === 13) weightStat.kg13 += item.quantity;
+      if (item.product.sizeKg === 50) weightStat.kg50 += item.quantity;
       weightMap.set(brand, weightStat);
     }
   }

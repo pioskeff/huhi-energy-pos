@@ -62,6 +62,8 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 
 ### V2.1 Phase 4 inventory and costs
 
+- PRO Gas and SEA Gas each include a 50 kg SKU. New 50 kg SKUs start with zero stock and unset selling prices. Boss enters the refill and outright prices under **Edit prices** and records the actual stock under **Purchases and stock entries**. The POS makes the SKU selectable once it has a price and available full stock.
+
 - In **Boss → Inventory → Purchases and stock entries**, record new stock, supplier exchanges, customer or supplier returns, quarantine, and authorized adjustments. Supplier exchanges record full cylinders received and empty shells sent independently by SKU. The movement ledger stores before/after quantities, the user, reason, and a reference.
 - Refills require the cashier to record the actual empty shells received in checkout, including zero if applicable. Record additional or standalone returns separately. Outright sales decrease full stock. Customer and supplier returns in this screen are physical stock entries; any resulting refund or supplier credit follows its own financial workflow.
 - **Stock counts** is available from the POS and owner inventory. Discrepancies wait for the owner's approval or rejection. A later movement on an affected SKU requires a fresh count before approval. Quarantined stock stays separate from usable full and empty balances.

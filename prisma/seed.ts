@@ -38,6 +38,11 @@ async function main() {
         },
       });
     }
+    await prisma.gasProduct.upsert({
+      where: { brandId_sizeKg: { brandId: brand.id, sizeKg: 50 } },
+      update: {},
+      create: { brandId: brand.id, sizeKg: 50, refillPrice: 0, outrightPrice: 0 },
+    });
   }
 
   const clients = [
@@ -49,7 +54,7 @@ async function main() {
   for (const client of clients) clientRecords.push(await prisma.client.upsert({ where: { phone: client.phone }, update: {}, create: client }));
 
   // A small deterministic, repeat-safe history makes the dashboard and reports useful on first launch.
-  const products = await prisma.gasProduct.findMany({ include: { brand: true }, orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }] });
+  const products = await prisma.gasProduct.findMany({ where: { sizeKg: { in: [6, 13] } }, include: { brand: true }, orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }] });
   const now = new Date();
   let createdSales = 0;
   for (let monthOffset = 12; monthOffset >= 1; monthOffset -= 1) {
@@ -85,7 +90,7 @@ async function main() {
     }
   }
 
-  console.info(`Seeded ${boss.email}, ${worker.email}, 2 brands, 4 SKUs, 3 clients and ${createdSales} historical sales.`);
+  console.info(`Seeded ${boss.email}, ${worker.email}, 2 brands, 6 SKUs, 3 clients and ${createdSales} historical sales.`);
   console.info("Demo passwords: BossDemo2026! and WorkerDemo2026! (change before sharing this environment).");
 }
 

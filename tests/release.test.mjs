@@ -398,6 +398,49 @@ async function release(t) {
     await request("/api/auth/reset", { body: { ...reset, token: expired }, status: 400 });
   });
 
+  await t.test("Pro Gas and Sea Gas 50 kg SKUs can be priced, stocked, sold and reported", async () => {
+    for (const [name, itemType] of [["PRO Gas", "REFILL_SWAP"], ["SEA Gas", "OUTRIGHT_PURCHASE"]]) {
+      const { brand } = await request("/api/brands", { as: "owner", status: 201, body: { name, products: [
+        { sizeKg: 6, refillPrice: 1000, outrightPrice: 2800, fullQty: 0, emptyQty: 0 },
+        { sizeKg: 13, refillPrice: 2000, outrightPrice: 4000, fullQty: 0, emptyQty: 0 },
+      ] } });
+      const large = brand.products.find(row => row.sizeKg === 50);
+      assert.ok(large);
+      assert.deepEqual([large.refillPrice, large.outrightPrice, large.fullQty, large.emptyQty], [0, 0, 0, 0]);
+      await request("/api/inventory/restock", { as: "owner", status: 201, body: {
+        requestId: randomUUID(), type: "PURCHASE", party: "50 kg test supplier", externalReference: `KG50-${name}`, notes: "",
+        lines: [{ productId: large.id, fullQuantity: 2, emptyQuantity: 0, unitCostMinor: 600000, costEstimated: false }],
+      } });
+      const payment = { method: "CASH", receivedMinor: itemType === "REFILL_SWAP" ? 800000 : 1500000 };
+      await request("/api/sales/checkout", { as: "worker", body: checkout([line(large, itemType)], payment), status: 400 });
+      const { product } = await request("/api/inventory/prices", { as: "owner", method: "PUT",
+        body: { productId: large.id, refillPrice: 8000, outrightPrice: 15000 },
+      });
+      assert.equal(product.refillCostMinor, 560000);
+      const shells = itemType === "REFILL_SWAP" ? [{ productId: large.id, quantity: 1 }] : [];
+      const { sale } = await request("/api/sales/checkout", { as: "worker", body: checkout([line(product, itemType)], payment, shells), status: 201 });
+      const current = await db.gasProduct.findUniqueOrThrow({ where: { id: large.id } });
+      assert.deepEqual([current.fullQty, current.emptyQty], [1, shells.length]);
+      const receipt = await request(`/receipts/${sale.id}`, { as: "worker", raw: true });
+      const receiptHtml = (await receipt.text()).replaceAll("<!-- -->", "");
+      assert.ok(receiptHtml.includes(`${name} 50 kg`), "Receipt shows the sold brand and cylinder size.");
+    }
+    const legacyReport = await request("/api/reports", { as: "owner" });
+    assert.equal(legacyReport.weightSplit.kg50, 2);
+    const analytics = await request("/api/analytics?period=daily", { as: "owner" });
+    for (const name of ["PRO Gas", "SEA Gas"]) assert.equal(analytics.brandWeights.find(row => row.brand === name)?.kg50, 1);
+    const report = await request("/dashboard/reports?share=kg", { as: "owner", raw: true });
+    const reportHtml = await report.text();
+    for (const name of ["PRO Gas", "SEA Gas"]) assert.ok(reportHtml.includes(`${name} 50 kg`), "Report includes the 50 kg SKU.");
+    const pos = await request("/pos", { as: "worker", raw: true });
+    const catalogue = (await pos.text()).replaceAll("<!-- -->", "");
+    for (const name of ["PRO Gas", "SEA Gas"]) {
+      assert.ok(catalogue.match(/<article class="product-card[^"]*">[^]*?<\/article>/g)?.some(card =>
+        card.includes(`>${name}<`) && card.includes(">50 kg cylinder<")
+      ), `Worker catalogue includes ${name} 50 kg.`);
+    }
+  });
+
   await t.test("live SQLite backup, clean restore and safe migration replay", async () => {
     const backup = join(temp, "backup.db");
     const restored = join(temp, "restored.db");

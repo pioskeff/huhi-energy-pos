@@ -16,16 +16,22 @@ export async function POST(request: Request) {
   }
   try {
     const { name, colorHex, products } = parsed.data;
+    const catalog = products.map(({ sizeKg, refillPrice, outrightPrice }) => ({
+      sizeKg, refillPrice, outrightPrice, refillCostMinor: refillPrice * 70, outrightCostMinor: outrightPrice * 70,
+    }));
+    const brandKey = name.toLowerCase().replaceAll(" ", "");
+    const largeCylinder = brandKey === "progas" || brandKey === "seagas"
+      ? [{ sizeKg: 50, refillPrice: 0, outrightPrice: 0 }]
+      : [];
     const brand = await db.$transaction(async tx => {
       const created = await tx.gasBrand.create({ data: {
         name, colorHex,
-        products: { create: products.map(({ sizeKg, refillPrice, outrightPrice }) => ({
-          sizeKg, refillPrice, outrightPrice, refillCostMinor: refillPrice * 70, outrightCostMinor: outrightPrice * 70,
-        })) },
+        products: { create: [...catalog, ...largeCylinder] },
       }, include: { products: true } });
       const referenceNo = stockReference("OPEN");
       for (const product of created.products) {
-        const opening = products.find(row => row.sizeKg === product.sizeKg)!;
+        const opening = products.find(row => row.sizeKg === product.sizeKg);
+        if (!opening) continue;
         await recordStockMovement(tx, {
           productId: product.id, userId: boss.id, type: "OPENING_STOCK", referenceNo,
           fullDelta: opening.fullQty, emptyDelta: opening.emptyQty,

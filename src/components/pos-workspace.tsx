@@ -42,6 +42,7 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [clientForm, setClientForm] = useState({ name: "", phone: "", location: "", clientType: "HOUSEHOLD" });
   const [brandFilter, setBrandFilter] = useState("All Brands");
+  const [sizeFilter, setSizeFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(restoreFailed ? "That discount order is no longer available. Prepare a new order if a discount is needed." : "");
   const [receipt, setReceipt] = useState<SaleReceipt | null>(null);
@@ -68,7 +69,11 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
   const online = useOnline();
 
   const brands = useMemo(() => ["All Brands", ...Array.from(new Set(products.map(product => product.brand.name)))], [products]);
-  const visibleProducts = brandFilter === "All Brands" ? products : products.filter(product => product.brand.name === brandFilter);
+  const sizes = useMemo(() => Array.from(new Set(products.map(product => product.sizeKg))).sort((a, b) => a - b), [products]);
+  const visibleProducts = products.filter(product =>
+    (brandFilter === "All Brands" || product.brand.name === brandFilter) &&
+    (!sizeFilter || product.sizeKg === Number(sizeFilter))
+  );
   const total = cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const approved = quote?.status === "APPROVED" && quote.discountMinor !== null
     ? { id: quote.id, version: quote.version, amountMinor: quote.discountMinor }
@@ -184,7 +189,8 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
 
   async function add(product: Product, itemType = clientType) {
     const availableQty = product.fullQty - product.reservedQty;
-    if (availableQty < 1) return;
+    const unitPrice = itemType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice;
+    if (availableQty < 1 || unitPrice <= 0) return;
     const key = `${product.id}:${itemType}`;
     const currentQty = cart.filter(line => line.product.id === product.id).reduce((sum, line) => sum + line.quantity, 0);
     if (currentQty >= availableQty) { setError(`Only ${availableQty} available full ${product.brand.name} ${product.sizeKg} kg cylinder(s) in stock.`); return; }
@@ -193,7 +199,7 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
     setCart(current => {
       const found = current.find(line => line.key === key);
       if (found) return current.map(line => line.key === key ? { ...line, quantity: line.quantity + 1 } : line);
-      return [...current, { key, product, itemType, quantity: 1, unitPrice: itemType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice }];
+      return [...current, { key, product, itemType, quantity: 1, unitPrice }];
     });
     setCartOpen(true);
   }
@@ -328,8 +334,21 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
         </div>}
       </div>
 
-      <div className="catalog-toolbar"><h2>Cylinder catalog</h2><div className="brand-filters">{brands.map(brand => <button key={brand} className={`filter-pill ${brandFilter === brand ? "active" : ""}`} onClick={() => setBrandFilter(brand)}>{brand}</button>)}</div></div>
+      <div className="catalog-toolbar">
+        <h2>Cylinder catalog</h2>
+        <div className="brand-filters" role="group" aria-label="Filter by brand">
+          {brands.map(brand => <button key={brand} className={`filter-pill ${brandFilter === brand ? "active" : ""}`} aria-pressed={brandFilter === brand} onClick={() => setBrandFilter(brand)}>{brand}</button>)}
+        </div>
+        {sizes.length > 1 && <div className="brand-filters" role="group" aria-label="Filter by cylinder size">
+          <button className={`filter-pill ${!sizeFilter ? "active" : ""}`} aria-pressed={!sizeFilter} onClick={() => setSizeFilter("")}>All sizes</button>
+          {sizes.map(size => <button key={size} className={`filter-pill ${sizeFilter === String(size) ? "active" : ""}`} aria-pressed={sizeFilter === String(size)} onClick={() => {
+            setBrandFilter("All Brands");
+            setSizeFilter(String(size));
+          }}>{size} kg</button>)}
+        </div>}
+      </div>
       <div className="sale-type-switch"><span>Default type for new items</span><button className={clientType === "REFILL_SWAP" ? "selected" : ""} onClick={() => { setClientType("REFILL_SWAP"); setSaleTypes({}); }}>Refill (Swap)</button><button className={clientType === "OUTRIGHT_PURCHASE" ? "selected" : ""} onClick={() => { setClientType("OUTRIGHT_PURCHASE"); setSaleTypes({}); }}>Outright</button></div>
+      {!visibleProducts.length && <p className="subtle" role="status">No cylinders match these filters.</p>}
       <div className="product-grid">{visibleProducts.map(product => {
         const saleType = saleTypes[product.id] ?? clientType;
         const out = saleType === "REFILL_SWAP" ? product.refillPrice : product.outrightPrice;
@@ -339,8 +358,8 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
           <div className="product-top"><span className="product-brand-dot" style={{ background: product.brand.colorHex }} /><span>{product.brand.name}</span><span className={availableQty ? "stock-pill" : "stock-pill empty"}>{availableQty} available</span></div>
           <div className="product-name">{product.sizeKg} kg cylinder</div>
           <div className="product-type"><button className={saleType === "REFILL_SWAP" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "REFILL_SWAP" }))}>Refill</button><button className={saleType === "OUTRIGHT_PURCHASE" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "OUTRIGHT_PURCHASE" }))}>Outright</button></div>
-          <div className="product-price">{kes(out)}</div><div className="product-price-note">{saleType === "REFILL_SWAP" ? "Swap empty shell" : "Cylinder + gas"}</div>
-          <div className="product-footer"><span className="empty-hint">{product.emptyQty} empty in yard</span><button className="add-product" disabled={!draftReady || !availableQty} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
+          <div className="product-price">{out > 0 ? kes(out) : "Price not set"}</div><div className="product-price-note">{saleType === "REFILL_SWAP" ? "Swap empty shell" : "Cylinder + gas"}</div>
+          <div className="product-footer"><span className="empty-hint">{product.emptyQty} empty in yard</span><button className="add-product" disabled={!draftReady || !availableQty || out <= 0} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
         </article>;
       })}</div>
     </div>
