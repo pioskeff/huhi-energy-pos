@@ -5,7 +5,7 @@ Responsive point of sale, cylinder inventory, and executive reporting for HUHI E
 ## Stack
 
 - Next.js App Router, React, TypeScript
-- Tailwind CSS v4, Lucide, Recharts
+- Tailwind CSS v4 and Lucide
 - Prisma ORM with SQLite for local startup (PostgreSQL-compatible schema)
 - HTTP-only signed session cookies with BOSS / WORKER roles
 
@@ -21,7 +21,7 @@ Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in 
 
 ## V2.1 foundation
 
-V2.1 uses cash and direct Paybill. The old STK endpoints return HTTP 410. Before upgrading a database with pending legacy STK orders, match them against the merchant statement and resolve any reservations. The migration preserves those orders, stock reservations and historical payments.
+V2.1 uses cash and direct Paybill. Before upgrading a database with pending legacy STK orders, match them against the merchant statement and resolve any reservations. Historical STK orders, stock reservations and payments remain in the database.
 
 | Existing foundation | V2.1 work |
 | --- | --- |
@@ -38,10 +38,10 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 
 | Phase | Status | Scope / exit check |
 | --- | --- | --- |
-| 1. Foundation, branding & schema | Foundation scaffolded | Next.js setup, HUHI tokens, persistence model, authentication and seeded demo environment. The initial boss/worker entry points and boss-only summary APIs are in place. |
+| 1. Foundation, branding & schema | Implemented | Next.js setup, HUHI branding, persistence, authentication and seeded demo environment. |
 | 2. POS & cancellation | Implemented in source | Responsive counter/phone POS, client search/registration, refill/outright cart, line and draft cancellation, atomic cash checkout and worker delivery history. |
 | 3. Daraja M-Pesa | Superseded by V2.1 | Historical rows remain available. V2.1 uses manual Paybill confirmation. |
-| 4. Inventory, analytics & reports | Implemented in source | Boss-only SKU price editing with change history, supplier restock, audited counts, brand manager, timeframe dashboard and Q4/yearly CSV and print reports. |
+| 4. Inventory, analytics & reports | Implemented in source | Boss-only SKU price editing with change history, supplier restock, audited counts, brand manager, date-filtered dashboard, Excel exports and print reports. |
 | 5. Field UAT & production | Readiness prepared; UAT/go-live pending | Docker/SQLite persistence setup, database health endpoint and field checklist are ready. |
 
 ### V2.1 Phase 2 payments and cash
@@ -61,6 +61,8 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - **My discounts** lets a cashier reopen their saved order. The owner can see previous decisions and the linked receipt. Receipt totals, worker cash, and revenue use the net amount. `Sale.totalAmount` and original line subtotals retain the whole-KES list prices, `SaleItem.discountMinor` records the line discount, and `SalePayment.amountMinor` stores the exact net payable.
 
 ### V2.1 Phase 4 inventory and costs
+
+- Use **Boss → Inventory → Add gas brand** to create a brand with pricing and opening balances for its standard SKUs.
 
 - PRO Gas and SEA Gas each include a 50 kg SKU. New 50 kg SKUs start with zero stock and unset selling prices. Boss enters the refill and outright prices under **Edit prices** and records the actual stock under **Purchases and stock entries**. The POS makes the SKU selectable once it has a price and available full stock.
 

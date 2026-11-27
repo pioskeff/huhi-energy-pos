@@ -23,7 +23,7 @@ Use this meeting to confirm the workflows and capture business decisions. A succ
 1. Sign in as Boss and Worker; confirm each role sees the expected pages.
 2. On Worker POS, create a cash sale from the demo catalog; review the receipt, full/empty stock change, and recorded payment type.
 3. On Boss Inventory, edit a test SKU price; refresh Worker POS and confirm it shows the new price. Confirm a stale open cart is rejected and completed receipts retain their original price.
-4. Review supplier delivery, stock-take, analytics, and the Q4/yearly print and CSV reports.
+4. Review supplier delivery, stock-take, the owner dashboard, and the business report’s print and Excel exports.
 5. Demonstrate direct Paybill confirmation and owner reconciliation using a fictional reference.
 6. Record any defects, the client's acceptance, and an owner and due date for each unresolved decision.
 

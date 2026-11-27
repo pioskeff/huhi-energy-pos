@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
+import { BrandForm } from "@/components/brand-form";
 import { PriceEditor } from "@/components/price-editor";
 import { StockCostEditor } from "@/components/stock-cost-editor";
 import { formatMinor } from "@/lib/money";
@@ -43,6 +44,7 @@ export function InventoryWorkspace() {
     products: [], movements: [], priceChanges: [], costChanges: [], pendingCounts: 0, page: 1, hasMore: false,
   });
   const [editor, setEditor] = useState<{ product: Product; type: "price" | "cost" } | null>(null);
+  const [brandOpen, setBrandOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -81,6 +83,7 @@ export function InventoryWorkspace() {
           <Link className="secondary" href="/stock-counts">Stock counts{data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
           <Link className="secondary" href="/dashboard/inventory/movements">Stock movement history</Link>
           <Link className="primary" href="/dashboard/purchases">Purchases and stock entries</Link>
+          <button className="secondary" onClick={() => setBrandOpen(true)}><Plus size={17} /> Add gas brand</button>
         </div>
       </div>
       {error && <div className="inline-alert error-alert" role="alert">{error}</div>}
@@ -150,6 +153,10 @@ export function InventoryWorkspace() {
           ))}{!data.priceChanges.length && <tr><td colSpan={5}>No selling prices have been edited.</td></tr>}</tbody>
         </table></div>
       </section>
+      {brandOpen && <BrandForm onClose={() => setBrandOpen(false)} onSaved={() => {
+        setNotice("Gas brand added.");
+        void load(data.page);
+      }} />}
       {editor?.type === "price" && <PriceEditor product={editor.product} onClose={() => setEditor(null)} onSaved={changed => {
         setEditor(null);
         setNotice(changed ? "Selling prices saved for future sales." : "No price changes to save.");

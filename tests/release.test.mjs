@@ -150,15 +150,14 @@ async function release(t) {
   const checkout = (lines, payment, emptyReturns = []) => ({ requestId: randomUUID(), clientId: client.id, items: lines, payment, emptyReturns });
 
   await t.test("staff boundaries, product catalogue, customer categories and opening session", async () => {
-    for (const path of ["/api/analytics", "/api/reports", "/api/reports/business.xlsx", "/api/dashboard", "/api/inventory"]) {
+    for (const path of ["/api/reports/business.xlsx", "/api/inventory"]) {
       await request(path, { as: "worker", status: 403 });
     }
     for (const [path, method] of [["/api/brands","POST"], ["/api/settings","PUT"], ["/api/inventory/prices","PUT"], ["/api/inventory/costs","PUT"], ["/api/inventory/restock","POST"]]) {
       await request(path, { as: "worker", method, body: {}, status: 403 });
     }
-    for (const path of ["/api/mpesa/stkpush", "/api/mpesa/callback", "/api/mpesa/sandbox/simulate"]) {
-      await request(path, { body: {}, status: 410 });
-    }
+    const inventoryPage = await request("/dashboard/inventory", { as: "owner", raw: true });
+    assert.ok((await inventoryPage.text()).includes("Add gas brand"));
     await request("/api/settings", { as: "owner", method: "PUT", body: {
       version: 0, businessName: "HUHI Energy", receiptContact: "Release test", receiptAddress: "Nairobi",
       paybillNumber: "000000", paybillAccount: "RELEASE", cashDepositDestination: destination,
@@ -211,7 +210,7 @@ async function release(t) {
     assert.deepEqual(await request(checkoutStatus, { as: "owner" }), { sale: null });
     assert.deepEqual((await request("/api/sales/checkout", { as: "worker", body: cash })).sale, cashSale);
     await request("/api/sales/checkout", { as: "worker", body: { ...cash, requestId: randomUUID() }, status: 409 });
-    await request(`/api/sales/${cashSale.id}/status`, { as: "other", status: 404 });
+    await request(`/receipts/${cashSale.id}`, { as: "other", status: 404, raw: true });
     const saved = await db.sale.findUniqueOrThrow({ where: { id: cashSale.id }, include: { payment: true, items: true } });
     assert.equal(saved.businessDayId, day.id);
     assert.equal(saved.payment.amountMinor, 575000);
@@ -316,6 +315,14 @@ async function release(t) {
     assert.match(download.headers.get("content-type"), /spreadsheetml/);
     const financial = sheet(workbook, "xl/worksheets/sheet2.xml").toString();
     for (const amount of [10425, 2865, 2840]) assert.ok(financial.includes(`<v>${amount}</v>`));
+    const overview = sheet(workbook, "xl/worksheets/sheet1.xml").toString();
+    assert.match(overview, /Business performance report/);
+    assert.match(overview, /<v>10425<\/v>/);
+    assert.match(overview, /<hyperlink ref="[^"]+" location="&apos;Financial summary&apos;!A1"/);
+    assert.match(overview, /fitToWidth="1" fitToHeight="1"/);
+    const xlsxStructure = sheet(workbook, "xl/workbook.xml").toString();
+    assert.match(xlsxStructure, /name="_xlnm.Print_Area" localSheetId="0"/);
+    assert.match(xlsxStructure, /name="_xlnm.Print_Titles" localSheetId="1"/);
     assert.deepEqual(sheet(workbook, "xl/media/huhi-emblem.png"), await readFile("public/brand/huhi-emblem.png"));
     const manifest = await request("/manifest.webmanifest");
     assert.equal(manifest.display, "standalone");
@@ -425,10 +432,6 @@ async function release(t) {
       const receiptHtml = (await receipt.text()).replaceAll("<!-- -->", "");
       assert.ok(receiptHtml.includes(`${name} 50 kg`), "Receipt shows the sold brand and cylinder size.");
     }
-    const legacyReport = await request("/api/reports", { as: "owner" });
-    assert.equal(legacyReport.weightSplit.kg50, 2);
-    const analytics = await request("/api/analytics?period=daily", { as: "owner" });
-    for (const name of ["PRO Gas", "SEA Gas"]) assert.equal(analytics.brandWeights.find(row => row.brand === name)?.kg50, 1);
     const report = await request("/dashboard/reports?share=kg", { as: "owner", raw: true });
     const reportHtml = await report.text();
     for (const name of ["PRO Gas", "SEA Gas"]) assert.ok(reportHtml.includes(`${name} 50 kg`), "Report includes the 50 kg SKU.");

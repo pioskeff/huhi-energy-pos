@@ -10,3 +10,6 @@ prisma/*.db-shm
 prisma/*.db-wal
 *.log
 backups/
+*.docx
+*.pdf
+*.tsbuildinfo
