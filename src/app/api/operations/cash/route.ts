@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 import { amountMinorSchema, requestFingerprint, uniqueConflict } from "@/lib/payment-records";
 import { saleNetMinor } from "@/lib/sale-totals";
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   const previous = await replay();
   if (previous) return previous;
   try {
-    await db.$transaction(async tx => {
+    await writeTransaction(async tx => {
       const lock = await tx.businessDay.updateMany({ where: { id: input.dayId, activeYard: MAIN_YARD }, data: { activeYard: MAIN_YARD } });
       if (!lock.count) throw new Error("DAY_CLOSED");
       if (!await tx.user.findUnique({ where: { id: input.workerId }, select: { id: true } })) throw new Error("CASHIER_NOT_FOUND");

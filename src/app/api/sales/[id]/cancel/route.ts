@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
   const session = await getActiveSession();
@@ -10,7 +10,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   if (!sale) return NextResponse.json({ error: "Sale not found." }, { status: 404 });
   if (sale.status === "COMPLETED") return NextResponse.json({ error: "A completed sale cannot be cancelled here." }, { status: 409 });
   if (sale.status === "CANCELLED") return NextResponse.json({ status: "CANCELLED" });
-  const cancelled = await db.$transaction(async tx => {
+  const cancelled = await writeTransaction(async tx => {
     const result = await tx.sale.updateMany({ where: { id: sale.id, status: { in: ["PENDING_STK", "FAILED"] } }, data: { status: "CANCELLED", cancelReason: "Cancelled by worker before payment confirmation." } });
     if (!result.count) return false;
     if (sale.status === "PENDING_STK") {

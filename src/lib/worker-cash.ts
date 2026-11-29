@@ -16,13 +16,13 @@ export async function workerCashTotals(workerId: string, tx: Prisma.TransactionC
     collected: bigint; deposited: bigint; verified: bigint; outflows: bigint;
   }[]>`
     SELECT
-      (SELECT COALESCE(SUM(p.amountMinor), 0)
-       FROM SalePayment p JOIN Sale s ON s.id = p.saleId
-       WHERE s.workerId = ${workerId} AND s.paymentMethod = 'CASH' AND s.status = 'COMPLETED') AS collected,
-      COALESCE(SUM(CASE WHEN status <> 'VOIDED' THEN amountMinor ELSE 0 END), 0) AS deposited,
-      COALESCE(SUM(CASE WHEN status = 'VERIFIED' THEN amountMinor ELSE 0 END), 0) AS verified,
-      (SELECT COALESCE(SUM(amountMinor), 0) FROM CashOutflow WHERE workerId = ${workerId}) AS outflows
-    FROM CashDeposit WHERE workerId = ${workerId}
+      (SELECT COALESCE(SUM(p."amountMinor"), 0)
+       FROM "SalePayment" p JOIN "Sale" s ON s.id = p."saleId"
+       WHERE s."workerId" = ${workerId} AND s."paymentMethod" = 'CASH' AND s.status = 'COMPLETED') AS collected,
+      COALESCE(SUM(CASE WHEN status <> 'VOIDED' THEN "amountMinor" ELSE 0 END), 0) AS deposited,
+      COALESCE(SUM(CASE WHEN status = 'VERIFIED' THEN "amountMinor" ELSE 0 END), 0) AS verified,
+      (SELECT COALESCE(SUM("amountMinor"), 0) FROM "CashOutflow" WHERE "workerId" = ${workerId}) AS outflows
+    FROM "CashDeposit" WHERE "workerId" = ${workerId}
   `;
   const collectedMinor = Number(totals.collected);
   const depositedMinor = Number(totals.deposited);

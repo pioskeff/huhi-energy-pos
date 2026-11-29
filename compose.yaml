@@ -7,20 +7,15 @@ services:
       - "127.0.0.1:${HUHI_HTTP_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${HUHI_DATABASE_URL:-file:/data/huhi.db}
+      DATABASE_URL: ${HUHI_DATABASE_URL:?Set HUHI_DATABASE_URL to your PostgreSQL connection string}
       SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET before starting}
       APP_URL: ${APP_URL:?Set APP_URL to the public HTTPS origin}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESET_MAIL_FROM: ${RESET_MAIL_FROM:-}
       ALLOW_DEMO_LOGIN: "false"
-    volumes:
-      - huhi-data:/data
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 45s
-
-volumes:
-  huhi-data:

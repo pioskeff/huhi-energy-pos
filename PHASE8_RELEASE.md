@@ -1,5 +1,7 @@
 # HUHI Energy POS V2.1 release and field acceptance
 
+This record describes the SQLite release. Use the [Render and PostgreSQL guide](deploy/RENDER.md) for current deployments and database cutover. Set `HUHI_TEST_DATABASE_URL` to a PostgreSQL test database when using the current release suite.
+
 ## Release verification
 
 With Node.js 24 and the lockfile dependencies installed, generate the Prisma client, build the production bundle, and run the automated release suite.

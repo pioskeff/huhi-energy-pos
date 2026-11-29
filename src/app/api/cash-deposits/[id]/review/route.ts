@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 
 const schema = z.object({
   fromStatus: z.enum(["RECORDED", "VERIFIED", "DISPUTED"]),
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Enter a reason for disputing or voiding the deposit." }, { status: 400 });
   }
   const { id } = await params;
-  const updated = await db.$transaction(async tx => {
+  const updated = await writeTransaction(async tx => {
     const result = await tx.cashDeposit.updateMany({ where: { id, status: fromStatus }, data: { status } });
     if (!result.count) return false;
     await tx.cashDepositReview.create({

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { nairobiDateCode } from "@/lib/business-time";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePaymentReference, uniqueConflict } from "@/lib/payment-records";
 import { parseNairobiDepositTime, workerCashTotals } from "@/lib/worker-cash";
 import { activeBusinessDay } from "@/lib/active-business-day";
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   try {
     const previous = await previousDeposit();
     if (previous) return previous;
-    const referenceNo = await db.$transaction(async tx => {
+    const referenceNo = await writeTransaction(async tx => {
       await reservePaymentReference(tx, fields.referenceCode);
       const { cashDepositDestination } = await tx.businessSettings.findUniqueOrThrow({ where: { id: BUSINESS_SETTINGS_ID } });
       if (cashDepositDestination !== fields.destination) throw new Error("DEPOSIT_DESTINATION_CHANGED");

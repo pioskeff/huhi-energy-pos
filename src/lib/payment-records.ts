@@ -15,10 +15,10 @@ export function uniqueConflict(error: unknown) {
 }
 
 export async function reservePaymentReference(tx: Prisma.TransactionClient, code: string) {
-  // Taking the write lock first also serializes this check against other new payments and deposits.
+  // The unique reservation prevents new payments and deposits from reusing the same code.
   await tx.paymentReference.create({ data: { code } });
   const legacy = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM MpesaLog WHERE UPPER(TRIM(mpesaReceiptNo)) = ${code} LIMIT 1
+    SELECT id FROM "MpesaLog" WHERE UPPER(TRIM("mpesaReceiptNo")) = ${code} LIMIT 1
   `;
   if (legacy.length) throw new Error("REFERENCE_ALREADY_USED");
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 import { recordStockMovement, stockReference } from "@/lib/stock-ledger";
 
 const skuSchema = z.object({ sizeKg: z.union([z.literal(6), z.literal(13)]), refillPrice: z.number().int().positive().max(1_000_000), outrightPrice: z.number().int().positive().max(1_000_000), fullQty: z.number().int().min(0).max(10000), emptyQty: z.number().int().min(0).max(10000) });
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const largeCylinder = brandKey === "progas" || brandKey === "seagas"
       ? [{ sizeKg: 50, refillPrice: 0, outrightPrice: 0 }]
       : [];
-    const brand = await db.$transaction(async tx => {
+    const brand = await writeTransaction(async tx => {
       const created = await tx.gasBrand.create({ data: {
         name, colorHex,
         products: { create: [...catalog, ...largeCylinder] },

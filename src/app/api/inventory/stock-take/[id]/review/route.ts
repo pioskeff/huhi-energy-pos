@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 import { recordStockMovement, stockIssue } from "@/lib/stock-ledger";
 
 const schema = z.object({ status: z.enum(["APPROVED", "REJECTED"]), note: z.string().trim().max(500).default("") });
@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (status === "REJECTED" && !note) return NextResponse.json({ error: "Enter a reason for rejecting the count." }, { status: 400 });
   const { id } = await params;
   try {
-    await db.$transaction(async tx => {
+    await writeTransaction(async tx => {
       const review = await tx.stockTake.updateMany({
         where: { id, status: "PENDING" },
         data: { status, reviewedById: owner.id, reviewedAt: new Date(), reviewNote: note || null },

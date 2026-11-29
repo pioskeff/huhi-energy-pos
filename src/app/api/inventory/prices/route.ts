@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 
 const schema = z.object({
   productId: z.string().min(1),
@@ -17,7 +17,7 @@ export async function PUT(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Enter valid positive refill and outright prices." }, { status: 400 });
 
   try {
-    const result = await db.$transaction(async tx => {
+    const result = await writeTransaction(async tx => {
       const current = await tx.gasProduct.findUnique({ where: { id: parsed.data.productId } });
       if (!current) throw new Error("PRODUCT_NOT_FOUND");
 

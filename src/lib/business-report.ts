@@ -100,31 +100,32 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
       }),
       tx.$queryRaw<{ id: string; name: string; collected: bigint; deposited: bigint; verified: bigint; outflow: bigint }[]>`
         WITH collected AS (
-          SELECT s.workerId, SUM(p.amountMinor) AS amount
-          FROM Sale s JOIN SalePayment p ON p.saleId = s.id
-          WHERE s.paymentMethod = 'CASH' AND s.status = 'COMPLETED' AND COALESCE(s.completedAt, s.createdAt) < ${end}
-          GROUP BY s.workerId
+          SELECT s."workerId", SUM(p."amountMinor") AS amount
+          FROM "Sale" s JOIN "SalePayment" p ON p."saleId" = s.id
+          WHERE s."paymentMethod" = 'CASH' AND s.status = 'COMPLETED' AND COALESCE(s."completedAt", s."createdAt") < ${end}
+          GROUP BY s."workerId"
         ), historicalDeposits AS (
-          SELECT d.workerId, d.amountMinor,
-            COALESCE((SELECT r.fromStatus FROM CashDepositReview r
-                      WHERE r.depositId = d.id AND r.createdAt >= ${end} ORDER BY r.createdAt, r.id LIMIT 1), d.status) AS status
-          FROM CashDeposit d WHERE d.createdAt < ${end} AND d.depositedAt < ${end}
+          SELECT d."workerId", d."amountMinor",
+            COALESCE((SELECT r."fromStatus" FROM "CashDepositReview" r
+                      WHERE r."depositId" = d.id AND r."createdAt" >= ${end} ORDER BY r."createdAt", r.id LIMIT 1), d.status) AS status
+          FROM "CashDeposit" d WHERE d."createdAt" < ${end} AND d."depositedAt" < ${end}
         ), deposited AS (
-          SELECT workerId, SUM(CASE WHEN status <> 'VOIDED' THEN amountMinor ELSE 0 END) AS amount,
-            SUM(CASE WHEN status = 'VERIFIED' THEN amountMinor ELSE 0 END) AS verified
-          FROM historicalDeposits GROUP BY workerId
+          SELECT "workerId", SUM(CASE WHEN status <> 'VOIDED' THEN "amountMinor" ELSE 0 END) AS amount,
+            SUM(CASE WHEN status = 'VERIFIED' THEN "amountMinor" ELSE 0 END) AS verified
+          FROM historicalDeposits GROUP BY "workerId"
         ), outgoing AS (
-          SELECT workerId, SUM(amountMinor) AS amount FROM CashOutflow WHERE createdAt < ${end} GROUP BY workerId
+          SELECT "workerId", SUM("amountMinor") AS amount FROM "CashOutflow" WHERE "createdAt" < ${end} GROUP BY "workerId"
         )
         SELECT u.id, u.name, COALESCE(c.amount, 0) AS collected, COALESCE(d.amount, 0) AS deposited,
           COALESCE(d.verified, 0) AS verified, COALESCE(o.amount, 0) AS outflow
-        FROM User u LEFT JOIN collected c ON c.workerId = u.id LEFT JOIN deposited d ON d.workerId = u.id
-        LEFT JOIN outgoing o ON o.workerId = u.id WHERE c.workerId IS NOT NULL OR d.workerId IS NOT NULL OR o.workerId IS NOT NULL
+        FROM "User" u LEFT JOIN collected c ON c."workerId" = u.id LEFT JOIN deposited d ON d."workerId" = u.id
+        LEFT JOIN outgoing o ON o."workerId" = u.id
+        WHERE c."workerId" IS NOT NULL OR d."workerId" IS NOT NULL OR o."workerId" IS NOT NULL
         ORDER BY u.name, u.id
       `,
     ]);
     return { settings, sales, entries, deposits, outflows, products, movements, counts, days, variances, balances };
-  });
+  }, { isolationLevel: "RepeatableRead" });
 
   const overall = totals();
   const byBrand = new Map<string, Totals & { name: string }>();

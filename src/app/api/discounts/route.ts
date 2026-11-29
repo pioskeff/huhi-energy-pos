@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { calculateDiscount, discountError, discountStatusSelect } from "@/lib/discounts";
 import { amountMinorSchema, requestFingerprint, uniqueConflict } from "@/lib/payment-records";
 import { loadSaleOrder, orderSchema, saleOrderError } from "@/lib/sale-order";
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const previous = await findPrevious();
   if (previous) return NextResponse.json({ quote: previous });
   try {
-    const result = await db.$transaction(async tx => {
+    const result = await writeTransaction(async tx => {
       if (user.role === "WORKER") {
         const { discountMinimumCylinders: minimum } = await tx.businessSettings.findUniqueOrThrow({
           where: { id: BUSINESS_SETTINGS_ID }, select: { discountMinimumCylinders: true },

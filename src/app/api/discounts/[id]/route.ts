@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { discountStatusSelect, isCurrentDiscount } from "@/lib/discounts";
 
 type Context = { params: Promise<{ id: string }> };
@@ -26,7 +26,7 @@ export async function DELETE(_request: Request, { params }: Context) {
   const user = await getActiveSession();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const { id } = await params;
-  await db.$transaction(async tx => {
+  await writeTransaction(async tx => {
     const current = await tx.discountRequest.findFirst({
       where: { id, workerId: user.id, status: { in: ["PENDING", "APPROVED"] } },
       select: { version: true, rateMinor: true, discountMinor: true },

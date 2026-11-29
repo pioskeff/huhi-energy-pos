@@ -6,7 +6,6 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { inflateRawSync } from "node:zlib";
@@ -48,12 +47,16 @@ function sheet(file, path) {
 }
 
 async function release(t) {
+  const baseUrl = process.env.HUHI_TEST_DATABASE_URL;
+  assert.match(baseUrl ?? "", /^postgres(?:ql)?:\/\//, "Set HUHI_TEST_DATABASE_URL to a PostgreSQL test database.");
+  const schema = `huhi_test_${randomUUID().replaceAll("-", "")}`;
+  const database = new URL(baseUrl);
+  database.searchParams.set("schema", schema);
   const temp = await mkdtemp(join(tmpdir(), "huhi-release-"));
-  const dbFile = join(temp, "release.db");
   const outbox = join(temp, "mail.jsonl");
   const env = {
     ...process.env, NODE_ENV: "production", ALLOW_DEMO_LOGIN: "false",
-    DATABASE_URL: "file:" + dbFile.replaceAll("\\", "/"), SESSION_SECRET: randomBytes(32).toString("hex"),
+    DATABASE_URL: database.href, SESSION_SECRET: randomBytes(32).toString("hex"),
     APP_URL: "https://pos.release.example", RESEND_API_KEY: "release-test", RESET_MAIL_FROM: "HUHI Test <test@release.example>",
     HUHI_TEST_OUTBOX: outbox,
   };
@@ -65,8 +68,12 @@ async function release(t) {
       server.kill();
       await stopped;
     }
-    await db.$disconnect();
-    await rm(temp, { force: true, recursive: true });
+    try {
+      await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await db.$disconnect();
+      await rm(temp, { force: true, recursive: true });
+    }
   });
   await writeFile(outbox, "", { mode: 0o600 });
   const port = await freePort();
@@ -469,24 +476,18 @@ async function release(t) {
     }
   });
 
-  await t.test("live SQLite backup, clean restore and safe migration replay", async () => {
-    const backup = join(temp, "backup.db");
-    const restored = join(temp, "restored.db");
-    const script = ["scripts/sqlite-snapshot.mjs"];
-    runNode([...script, "backup", backup], env);
-    runNode([...script, "backup", backup], env, { expected: 1 });
-    runNode([...script, "restore", backup, restored], env);
-    runNode(["scripts/deploy-migrations.mjs"], { ...env, DATABASE_URL: "file:" + restored.replaceAll("\\", "/") });
-    const copy = new DatabaseSync(restored, { readOnly: true });
-    try {
-      assert.equal(copy.prepare("SELECT count(*) AS rows FROM Sale").get().rows, await db.sale.count());
-      assert.equal(copy.prepare("SELECT count(*) AS rows FROM StockMovement").get().rows, await db.stockMovement.count());
-      assert.equal(copy.prepare("SELECT count(*) AS rows FROM CashDeposit").get().rows, await db.cashDeposit.count());
-      assert.equal(copy.prepare("SELECT sessionVersion FROM User WHERE id=?").get(worker.id).sessionVersion, 1);
-      assert.equal(copy.prepare("PRAGMA foreign_key_check").all().length, 0);
-    } finally {
-      copy.close();
-    }
+  await t.test("PostgreSQL migration replay preserves existing rows and settings", async () => {
+    const existing = await Promise.all([
+      db.sale.count(), db.stockMovement.count(), db.cashDeposit.count(),
+      db.businessSettings.findUniqueOrThrow({ where: { id: 1 } }),
+      db.user.findUniqueOrThrow({ where: { id: worker.id }, select: { sessionVersion: true } }),
+    ]);
+    runNode(["scripts/deploy-migrations.mjs"], env);
+    assert.deepEqual(await Promise.all([
+      db.sale.count(), db.stockMovement.count(), db.cashDeposit.count(),
+      db.businessSettings.findUniqueOrThrow({ where: { id: 1 } }),
+      db.user.findUniqueOrThrow({ where: { id: worker.id }, select: { sessionVersion: true } }),
+    ]), existing);
   });
 }
 

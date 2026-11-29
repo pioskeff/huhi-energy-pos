@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 import { calculateDiscount, discountError, discountStatusSelect, isCurrentDiscount } from "@/lib/discounts";
 import { amountMinorSchema } from "@/lib/payment-records";
 import { discountLinesSchema } from "@/lib/sale-order";
@@ -20,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const input = parsed.data;
   const { id } = await params;
   try {
-    const quote = await db.$transaction(async tx => {
+    const quote = await writeTransaction(async tx => {
       const current = await tx.discountRequest.findUnique({ where: { id } });
       if (!current || (current.status !== "PENDING" && current.status !== "APPROVED") || current.version !== input.version) {
         throw new Error("DISCOUNT_CHANGED");

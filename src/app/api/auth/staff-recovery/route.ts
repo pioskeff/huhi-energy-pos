@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 import { allowRecovery, issuePasswordReset, recoveryRequestIsJson, recoveryTarget } from "@/lib/password-recovery";
 
 const schema = z.discriminatedUnion("action", [
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (parsed.data.action === "permission") {
     if (actor.role !== "BOSS") return Response.json({ error: "Only the owner can manage recovery permissions." }, { status: 403 });
     const enabled = parsed.data.enabled;
-    const valid = await db.$transaction(async tx => {
+    const valid = await writeTransaction(async tx => {
       const owner = await tx.user.findFirst({ where: { id: actor.id, role: "BOSS", isActive: true }, select: { id: true } });
       if (!owner) return false;
       const target = await tx.user.updateMany({ where: { id: workerId, isActive: true, role: "WORKER", canSendStaffResets: !enabled }, data: { canSendStaffResets: enabled } });

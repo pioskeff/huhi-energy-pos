@@ -5,7 +5,7 @@ import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { nairobiDateCode } from "@/lib/business-time";
 import { dayCashSummary, dayMovements, openingCash } from "@/lib/day-summary";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 import { requestFingerprint } from "@/lib/payment-records";
 import { countIssue, physicalCountSchema, savePhysicalCount } from "@/lib/physical-counts";
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await db.$transaction(async tx => {
+    const result = await writeTransaction(async tx => {
       if (input.action === "OPEN") {
         const dayKey = nairobiDateCode();
         if (await activeBusinessDay(tx) || await tx.businessDay.findUnique({ where: { dayKey }, select: { id: true } })) throw new Error("DAY_EXISTS");

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
 import { recordStockMovement, stockIssue, stockReference } from "@/lib/stock-ledger";
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
   try {
     const previous = await previousEntry();
     if (previous) return previous;
-    const referenceNo = await db.$transaction(async tx => {
+    const referenceNo = await writeTransaction(async tx => {
       const products = await tx.gasProduct.findMany({ where: { id: { in: lines.map(line => line.productId) }, brand: { isActive: true } } });
       const byId = new Map(products.map(product => [product.id, product]));
       if (products.length !== lines.length) throw new Error("PRODUCT_NOT_FOUND");

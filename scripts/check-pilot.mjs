@@ -38,7 +38,7 @@ try {
   assert.match(worker.headers.get("cache-control") ?? "", /no-cache|no-store/i);
   const status = await get(`/api/sales/checkout?requestId=${randomUUID()}`, 401);
   assert.match(status.headers.get("cache-control") ?? "", /no-store/i);
-  console.log("HTTPS, SQLite health, login, PWA assets and checkout authorization passed.");
+  console.log("HTTPS, PostgreSQL health, login, PWA assets and checkout authorization passed.");
 } catch (error) {
   console.error(`Pilot check failed: ${error.message}`);
   if (error.cause) console.error(error.cause.message);

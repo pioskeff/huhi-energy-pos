@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireActiveOwner } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID, businessSettingsSchema } from "@/lib/business-settings";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 
 export async function PUT(request: Request) {
   const owner = await requireActiveOwner();
@@ -14,7 +14,7 @@ export async function PUT(request: Request) {
 
   const { version, ...settings } = parsed.data;
   const nextVersion = version + 1;
-  const saved = await db.$transaction(async tx => {
+  const saved = await writeTransaction(async tx => {
     const result = await tx.businessSettings.updateMany({
       where: { id: BUSINESS_SETTINGS_ID, version },
       data: { ...settings, version: nextVersion },

@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: huhi-energy-pos
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run db:generate && npm run build -- --webpack
+    startCommand: >-
+      export APP_URL="${APP_URL:-$RENDER_EXTERNAL_URL}" &&
+      node scripts/check-production.mjs &&
+      npm run db:deploy &&
+      npm start -- --hostname 0.0.0.0 --port "$PORT"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.15.0
+      - key: ALLOW_DEMO_LOGIN
+        value: "false"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: huhi-pos-db
+          property: connectionString
+
+databases:
+  - name: huhi-pos-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    ipAllowList: []

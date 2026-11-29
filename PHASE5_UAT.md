@@ -12,7 +12,7 @@ V2.1 records cash and manually confirmed Paybill payments. Use fictional referen
 - [ ] Confirm `/api/health` reports the database as connected.
 - [ ] Take an initial physical stock count and save the opening audit.
 - [ ] Create real Boss and Worker accounts; change/remove seeded local demo credentials.
-- [ ] Keep a tested copy of the SQLite database before each release and schedule regular backups.
+- [ ] Keep a tested PostgreSQL backup before each release and schedule regular backups.
 
 ## Thursday client review
 
@@ -41,7 +41,7 @@ Use only demo records during the walkthrough. Do not enter actual customer infor
 ### Phase 5 exit conditions
 
 - Owner and Worker acceptance walkthrough is signed off, or all blockers have named owners and dates.
-- Production accounts, HTTPS hosting, SQLite persistence, backup, and restore are verified before launch.
+- Production accounts, HTTPS hosting, PostgreSQL persistence, backup, and restore are verified before launch.
 - Manual Paybill confirmation and worker deposit review are signed off.
 
 ## Worker and owner acceptance walkthrough

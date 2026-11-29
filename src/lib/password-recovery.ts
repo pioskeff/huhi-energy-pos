@@ -2,7 +2,7 @@ import { createHmac, createHash, randomBytes } from "node:crypto";
 import { hash } from "bcryptjs";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 
 const hour = 60 * 60 * 1000;
 const lifetimeMinutes = 30;
@@ -26,14 +26,14 @@ export async function allowRecovery(scope: string, subject: string, limit: numbe
   const key = scope + ":" + createHmac("sha256", process.env.SESSION_SECRET ?? "").update(subject).digest("hex");
   const now = new Date();
   const expires = new Date(now.getTime() + hour);
-  const [result] = await db.$queryRaw<{ attempts: bigint }[]>`
-    INSERT INTO RecoveryRateLimit (key, attempts, expiresAt) VALUES (${key}, 1, ${expires})
-    ON CONFLICT(key) DO UPDATE SET
-      attempts = CASE WHEN expiresAt <= ${now} THEN 1 ELSE MIN(attempts + 1, ${limit + 1}) END,
-      expiresAt = CASE WHEN expiresAt <= ${now} THEN ${expires} ELSE expiresAt END
+  const [result] = await db.$queryRaw<{ attempts: number }[]>`
+    INSERT INTO "RecoveryRateLimit" AS rate (key, attempts, "expiresAt") VALUES (${key}, 1, ${expires})
+    ON CONFLICT (key) DO UPDATE SET
+      attempts = CASE WHEN rate."expiresAt" <= ${now} THEN 1 ELSE LEAST(rate.attempts + 1, ${limit + 1}::integer) END,
+      "expiresAt" = CASE WHEN rate."expiresAt" <= ${now} THEN ${expires} ELSE rate."expiresAt" END
     RETURNING attempts
   `;
-  return Number(result.attempts) <= limit;
+  return result.attempts <= limit;
 }
 
 export function recoverySource(request: Request) {
@@ -58,7 +58,7 @@ export async function issuePasswordReset(target: { email: string } | { workerId:
   const tokenHash = digest(token);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + lifetimeMinutes * 60_000);
-  const issued = await db.$transaction(async tx => {
+  const issued = await writeTransaction(async tx => {
     if (assisted) {
       const grant = await tx.user.findFirst({
         where: { id: target.issuerId, isActive: true, OR: [{ role: "BOSS" }, { canSendStaffResets: true }] },
@@ -102,7 +102,7 @@ export async function resetPassword(token: string, password: string) {
   const active = await db.passwordReset.findFirst({ where: { ...eligible, user: { isActive: true } }, select: { version: true, userId: true, user: { select: { sessionVersion: true } } } });
   if (!active || active.version !== active.user.sessionVersion) return false;
   const passwordHash = await hash(password, 12);
-  return db.$transaction(async tx => {
+  return writeTransaction(async tx => {
     const now = new Date();
     const claim = await tx.passwordReset.updateMany({ where: { ...eligible, expiresAt: { gt: now } }, data: { usedAt: now } });
     if (!claim.count) return false;

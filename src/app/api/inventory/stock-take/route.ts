@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
 import { countIssue, physicalCountSchema, savePhysicalCount } from "@/lib/physical-counts";
 
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   try {
     const previous = await existing();
     if (previous) return previous;
-    const stockTake = await db.$transaction(tx => savePhysicalCount(tx, { notes, items }, worker.id, { requestId, requestHash }));
+    const stockTake = await writeTransaction(tx => savePhysicalCount(tx, { notes, items }, worker.id, { requestId, requestHash }));
     return NextResponse.json({ stockTake }, { status: 201 });
   } catch (error) {
     if (uniqueConflict(error)) {

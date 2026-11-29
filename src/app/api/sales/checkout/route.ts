@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, writeTransaction } from "@/lib/db";
 import { nairobiDateCode } from "@/lib/business-time";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePaymentReference, uniqueConflict } from "@/lib/payment-records";
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
   try {
     const previous = await previousSale();
     if (previous) return previous;
-    const sale = await db.$transaction(async tx => {
+    const sale = await writeTransaction(async tx => {
       if (payment.method === "MPESA_PAYBILL") await reservePaymentReference(tx, payment.referenceCode);
       const { client, productMap, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
       const refillQuantity = lines.reduce((sum, line) => sum + (line.itemType === "REFILL_SWAP" ? line.quantity : 0), 0);

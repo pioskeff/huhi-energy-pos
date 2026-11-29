@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveOwner } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { writeTransaction } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 
 const schema = z.object({
@@ -18,7 +18,7 @@ export async function PUT(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter valid unit costs." }, { status: 400 });
   const { productId, version, ...costs } = parsed.data;
-  const result = await db.$transaction(async tx => {
+  const result = await writeTransaction(async tx => {
     const product = await tx.gasProduct.findUnique({ where: { id: productId } });
     if (!product || product.costVersion !== version) return null;
     if (product.refillCostMinor === costs.refillCostMinor && product.outrightCostMinor === costs.outrightCostMinor &&

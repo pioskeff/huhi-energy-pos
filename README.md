@@ -6,18 +6,20 @@ Responsive point of sale, cylinder inventory, and executive reporting for HUHI E
 
 - Next.js App Router, React, TypeScript
 - Tailwind CSS v4 and Lucide
-- Prisma ORM with SQLite for local startup (PostgreSQL-compatible schema)
+- Prisma ORM with PostgreSQL
 - HTTP-only signed session cookies with BOSS / WORKER roles
 
 ## Local setup
 
-1. Install Node.js 20.9 or newer.
+1. Install Node.js 24.
 2. Copy `.env.example` to `.env` and set a unique `SESSION_SECRET`.
-3. Install dependencies with `npm install`.
-4. Run `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed`.
+3. Install dependencies with `npm ci`.
+4. Point `DATABASE_URL` at a PostgreSQL database, then run `npm run db:generate` and `npm run db:deploy`. Run `npm run db:seed` only for a fresh local demo.
 5. Start with `npm run dev` and open http://localhost:3000.
 
-Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in `.env` (defaults: `boss@huhi.local` and `worker@huhi.local`). Passwords default to `BossDemo2026!` and `WorkerDemo2026!`; override them with `DEMO_BOSS_PASSWORD` and `DEMO_WORKER_PASSWORD`. The seed updates these two accounts by their reserved local phone numbers, so rerunning it preserves the configured emails. The sign-in page also has one-tap demo buttons. Never use demo credentials or the SQLite development database in production.
+Local demo accounts use the `DEMO_BOSS_EMAIL` and `DEMO_WORKER_EMAIL` values in `.env` (defaults: `boss@huhi.local` and `worker@huhi.local`). Passwords default to `BossDemo2026!` and `WorkerDemo2026!`; override them with `DEMO_BOSS_PASSWORD` and `DEMO_WORKER_PASSWORD`. The seed updates these two accounts by their reserved local phone numbers, so rerunning it preserves the configured emails. The sign-in page also has one-tap demo buttons. Use dedicated staff accounts for deployed environments.
+
+See the [Render deployment and SQLite import guide](deploy/RENDER.md) for pilot hosting and moving existing records.
 
 ## V2.1 foundation
 
@@ -42,7 +44,7 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 | 2. POS & cancellation | Implemented in source | Responsive counter/phone POS, client search/registration, refill/outright cart, line and draft cancellation, atomic cash checkout and worker delivery history. |
 | 3. Daraja M-Pesa | Superseded by V2.1 | Historical rows remain available. V2.1 uses manual Paybill confirmation. |
 | 4. Inventory, analytics & reports | Implemented in source | Boss-only SKU price editing with change history, supplier restock, audited counts, brand manager, date-filtered dashboard, Excel exports and print reports. |
-| 5. Field UAT & production | Readiness prepared; UAT/go-live pending | Docker/SQLite persistence setup, database health endpoint and field checklist are ready. |
+| 5. Field UAT & production | Readiness prepared; UAT/go-live pending | PostgreSQL and Render configuration, database health endpoint and field checklist are ready. |
 
 ### V2.1 Phase 2 payments and cash
 
@@ -103,14 +105,14 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 ## V2.1 release and field acceptance
 
 - [Phase 8 release and field acceptance](PHASE8_RELEASE.md) covers production setup, staff provisioning, tested backup and restore, the cash and Paybill walkthrough, and HUHI sign-off.
-- Build with Node.js 24 and run `npm run test:release` against the production bundle. The release suite uses a fresh temporary SQLite database and a mock mail provider.
+- Build with Node.js 24 and run `npm run test:release` against the production bundle. Set `HUHI_TEST_DATABASE_URL` to a dedicated PostgreSQL test database. The suite creates and cleans up its own schema and uses a mock mail provider.
 
 ## Android installation and browser access
 
 - [Android HTTPS pilot](PWA_PILOT.md) covers the pilot host, HTTPS checks, and the device walkthrough.
 
 - Open the hosted HTTPS URL in Chrome on Android. Use **Install HUHI POS** when offered, or use Chrome’s three-dot menu and choose **Install and create shortcut → Install**. Open HUHI POS from the Android home screen and sign in as Boss or Worker.
-- On a laptop or tablet, open the same URL in the browser. The Android home-screen installation and browser sessions share the server’s SQLite data and existing role permissions.
+- On a laptop or tablet, open the same URL in the browser. The Android home-screen installation and browser sessions share the server’s PostgreSQL data and existing role permissions.
 - On a phone, checkout keeps the amount due and completion controls in view while payment fields scroll. Cash supports an exact-amount shortcut, and Paybill still requires the received amount and transaction reference. Owner reports show totals before filters and support sideways scrolling through report sections.
 - Login and transactions require a connection. The Android service worker supplies a reconnect screen when a full page cannot load and leaves API requests and submissions to the browser. It keeps no local sales or customer records.
 - If a checkout stops before a receipt appears, reconnect and retry it from the payment screen. After reopening the POS, use **Check sale status** first. If the receipt has yet to appear, reselect the customer and re-enter the original payment details to retry the same checkout. A Paybill retry records the existing payment in the POS.
