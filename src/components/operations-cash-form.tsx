@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatMinor, parseKes } from "@/lib/money";
+import { createRequestId } from "@/lib/request-id";
 
 export function OperationsCashForm({ dayId, actorId, cashiers, owner }: {
   dayId: string; actorId: string; owner: boolean;
@@ -34,7 +35,7 @@ export function OperationsCashForm({ dayId, actorId, cashiers, owner }: {
     setBusy(true); setError(""); setNotice("");
     try {
       const serialized = JSON.stringify(input);
-      if (attempt.current?.input !== serialized) attempt.current = { input: serialized, id: crypto.randomUUID() };
+      if (attempt.current?.input !== serialized) attempt.current = { input: serialized, id: createRequestId() };
       const response = await fetch("/api/operations/cash", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...input, requestId: attempt.current.id }),

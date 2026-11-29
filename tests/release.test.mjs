@@ -175,6 +175,9 @@ async function release(t) {
     assert.deepEqual(results.clients.map(row => row.clientType), ["RETAIL", "HOUSEHOLD"]);
     client = results.clients[0];
     const opening = { ...await countInput(false), action: "OPEN" };
+    await request("/api/operations", { as: "owner", body: opening, status: 403 });
+    const ownerOps = await request("/operations", { as: "owner", raw: true });
+    assert.ok((await ownerOps.text()).includes("Waiting for the worker on duty"));
     day = await request("/api/operations", { as: "worker", body: opening, status: 201 });
     assert.deepEqual(await request("/api/operations", { as: "worker", body: opening }), day);
     await request("/api/operations", { as: "other", body: { ...opening, requestId: randomUUID() }, status: 409 });
@@ -183,8 +186,24 @@ async function release(t) {
   await t.test("mixed-weight discount, cash tender, ownership, replay and recorded costs", async () => {
     const items = [line(six, "REFILL_SWAP", 2), line(thirteen, "OUTRIGHT_PURCHASE")];
     const quoteInput = { submissionId: randomUUID(), clientId: client.id, items, reason: "Release mixed order" };
+    const { id: settingsId, ...settings } = await db.businessSettings.findFirstOrThrow();
+    assert.ok(settingsId);
+    const { settings: discountSettings } = await request("/api/settings", { as: "owner", method: "PUT",
+      body: { ...settings, discountMinimumCylinders: 3 },
+    });
+    await request("/api/discounts", { as: "worker", status: 400,
+      body: { ...quoteInput, submissionId: randomUUID(), items: [line(six, "REFILL_SWAP", 2)] },
+    });
     await request("/api/discounts", { as: "worker", body: { ...quoteInput, ownerRateMinor: 1000 }, status: 403 });
     const { quote } = await request("/api/discounts", { as: "worker", body: quoteInput, status: 201 });
+    assert.equal(quote.weightKg, 25);
+    const workerPos = await request(`/pos?discount=${quote.id}`, { as: "worker", raw: true });
+    assert.ok((await workerPos.text()).includes("Awaiting owner approval"));
+    const { settings: raisedMinimum } = await request("/api/settings", { as: "owner", method: "PUT",
+      body: { ...discountSettings, discountMinimumCylinders: 4 },
+    });
+    assert.equal((await request("/api/discounts", { as: "worker", body: quoteInput })).quote.id, quote.id);
+    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumCylinders: null } });
     const decision = `/api/discounts/${quote.id}/decision`;
     const choice = { status: "APPROVED", version: quote.version, rateMinor: 1000, note: "" };
     await request(decision, { as: "worker", body: choice, status: 403 });
@@ -262,16 +281,19 @@ async function release(t) {
     await request("/api/inventory/restock", { as: "owner", body: inventoryInput });
     assert.equal(await db.inventoryEntry.count(), 1);
     const physical = await countInput(true);
+    const { notes, ...withoutObservation } = physical;
+    await request("/api/inventory/stock-take", { as: "worker", body: withoutObservation, status: 400 });
     const { stockTake } = await request("/api/inventory/stock-take", { as: "worker", body: physical, status: 201 });
     assert.equal(stockTake.status, "PENDING");
     const before = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
-    const review = { status: "APPROVED", note: "Verified during release test" };
+    const review = { status: "APPROVED" };
     await request(`/api/inventory/stock-take/${stockTake.id}/review`, { as: "worker", body: review, status: 403 });
+    await request(`/api/inventory/stock-take/${stockTake.id}/review`, { as: "owner", body: { status: "REJECTED" }, status: 400 });
     await request(`/api/inventory/stock-take/${stockTake.id}/review`, { as: "owner", body: review });
     const after = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
     assert.equal(after.fullQty, before.fullQty - 1);
     assert.equal(after.emptyQty, before.emptyQty + 1);
-    assert.equal(await db.stockMovement.count({ where: { referenceNo: stockTake.auditCode } }), 1);
+    assert.equal((await db.stockMovement.findFirstOrThrow({ where: { referenceNo: stockTake.auditCode } })).notes, notes);
 
     const outflow = (kind, amountMinor, externalReference) => ({
       action: "OUTFLOW", kind, amountMinor, externalReference, note: "Release test", requestId: randomUUID(), dayId: day.id, workerId: worker.id,
@@ -302,7 +324,10 @@ async function release(t) {
     assert.equal(issue.varianceMinor, -500);
     const resolveVariance = `/api/operations/variances/${issue.id}/resolve`;
     await request(resolveVariance, { as: "worker", body: { note: "Release test" }, status: 403 });
-    await request(resolveVariance, { as: "owner", body: { note: "Release test" } });
+    await request(resolveVariance, { as: "owner", body: {} });
+    const missing = await db.cashVariance.create({ data: { dayId: day.id, workerId: other.id, expectedMinor: 100 } });
+    await request(`/api/operations/variances/${missing.id}/resolve`, { as: "owner", body: {}, status: 400 });
+    await request(`/api/operations/variances/${missing.id}/resolve`, { as: "owner", body: { note: "Counted and reconciled." } });
     const firstSale = await db.sale.findUniqueOrThrow({ where: { id: cashSale.id }, select: { createdAt: true } });
     const nairobiDate = date => new Date(date.getTime() + 10_800_000).toISOString().slice(0, 10);
     const params = `?period=custom&from=${nairobiDate(firstSale.createdAt)}&to=${nairobiDate(new Date())}`;
@@ -479,6 +504,17 @@ test("Nairobi reporting periods retain Sunday and reject invalid calendar dates"
     assert.equal(reportPeriod({ period: "last-month" }, sunday).end, "2024-02-29");
     assert.equal(reportPeriod({ period: "last-year" }, new Date("2024-12-31T21:00:00Z")).end, "2024-12-31");
     assert.equal(reportPeriod({ period: "custom", from: "2025-02-29", to: "2025-03-02" }, sunday), null);
+  `], process.env);
+});
+
+test("browser submissions can generate UUIDs when randomUUID is unavailable", () => {
+  runNode(["node_modules/tsx/dist/cli.mjs", "-e", `
+    import assert from "node:assert/strict";
+    import { createRequestId } from "./src/lib/request-id";
+    Object.defineProperty(globalThis.crypto, "randomUUID", { value: undefined });
+    const ids = Array.from({ length: 16 }, () => createRequestId());
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   `], process.env);
 });
 

@@ -4,7 +4,6 @@ import { LogoutButton } from "@/components/logout-button";
 
 const links = [
   { key: "dashboard", href: "/dashboard", label: "Dashboard" },
-  { key: "pos", href: "/pos", label: "POS" },
   { key: "sales", href: "/sales", label: "Sales" },
   { key: "customers", href: "/dashboard/customers", label: "Customers" },
   { key: "payments", href: "/dashboard/payments", label: "Payments and cash" },
@@ -17,7 +16,7 @@ const links = [
   { key: "settings", href: "/dashboard/settings", label: "Settings" },
 ] as const;
 
-export function BossHeader({ name, active }: { name: string; active: typeof links[number]["key"] }) {
+export function BossHeader({ name, active }: { name: string; active?: typeof links[number]["key"] }) {
   return (
     <header className="topbar boss-topbar workspace-topbar">
       <Brand />

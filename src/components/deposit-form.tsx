@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatMinor, parseKes } from "@/lib/money";
+import { createRequestId } from "@/lib/request-id";
 
 function readEvidence(file: File) {
   return new Promise<{ type: string; base64: string }>((resolve, reject) => {
@@ -50,7 +51,7 @@ export function DepositForm({ destination, balance, initialDate }: {
       };
       const fingerprint = JSON.stringify(payload);
       if (attempt.current?.fingerprint !== fingerprint) {
-        attempt.current = { key: crypto.randomUUID(), fingerprint };
+        attempt.current = { key: createRequestId(), fingerprint };
       }
       const response = await fetch("/api/cash-deposits", {
         method: "POST", headers: { "Content-Type": "application/json" },

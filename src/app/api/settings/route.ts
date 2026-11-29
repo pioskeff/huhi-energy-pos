@@ -9,7 +9,7 @@ export async function PUT(request: Request) {
 
   const parsed = businessSettingsSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Enter a business name and use digits only for the Paybill number." }, { status: 400 });
+    return NextResponse.json({ error: "Check the business name, Paybill digits and minimum cylinder count." }, { status: 400 });
   }
 
   const { version, ...settings } = parsed.data;

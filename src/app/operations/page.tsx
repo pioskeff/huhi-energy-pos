@@ -11,7 +11,7 @@ import { WorkerHeader } from "@/components/worker-header";
 import { MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { nairobiDateCode } from "@/lib/business-time";
-import { dayCashSummary, dayMovements } from "@/lib/day-summary";
+import { dayCashSummary, dayMovements, needsCashResolutionNote } from "@/lib/day-summary";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
 import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
@@ -74,6 +74,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         <h2>{active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>
         {active && <p>{active.referenceNo} · Opened by {active.openedBy.name} · {stamp(active.openedAt)} · Opening count {active.opening.auditCode}</p>}
         {!active && today?.closedAt && <Link className="table-link" href={`/operations/${today.id}`}>Open today’s closing report</Link>}
+        {owner && !active && !today?.closedAt && <p className="subtle">Waiting for the worker on duty to submit the opening stock count and start the day.</p>}
         <nav className="payment-filters" aria-label="Open operations issues">
           <Link href={owner ? "/stock-counts?view=pending" : "/stock-counts"}>Stock counts awaiting review ({openStock})</Link>
           {owner ? <Link href="/dashboard/payments?view=pending">Paybill awaiting review ({openPaybill})</Link> : <span>Your Paybill awaiting review ({openPaybill})</span>}
@@ -94,7 +95,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
           <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />
         </div>
-      </> : !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
+      </> : !owner && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
       <section id="cash-discrepancies" className="card cash-list">
         <h2>Unresolved cash discrepancies</h2>
         {issues.length ? issues.map(issue => (
@@ -103,7 +104,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
             <p>{issue.actualMinor === null ? "Physical cash count missing" : issue.varianceMinor !== null && issue.varianceMinor < 0 ? "Cash shortage" : "Cash excess"}</p>
             <p>Expected {formatMinor(issue.expectedMinor)}{issue.actualMinor !== null && ` · Counted ${formatMinor(issue.actualMinor)}`}{issue.varianceMinor !== null && ` · Variance ${formatMinor(issue.varianceMinor)}`}</p>
             {issue.explanation && <p>{issue.explanation}</p>}
-            {owner && <CashVarianceReview id={issue.id} />}
+            {owner && <CashVarianceReview id={issue.id} noteRequired={needsCashResolutionNote(issue)} />}
           </article>
         )) : <p className="subtle">No unresolved cash discrepancies.</p>}
       </section>

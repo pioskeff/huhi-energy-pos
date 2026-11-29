@@ -23,7 +23,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }),
     db.businessSettings.findUniqueOrThrow({
       where: { id: BUSINESS_SETTINGS_ID },
-      select: { paybillNumber: true, paybillAccount: true },
+      select: { paybillNumber: true, paybillAccount: true, discountMinimumCylinders: true },
     }),
     typeof discount === "string" ? db.discountRequest.findFirst({
       where: { id: discount, workerId: session.id, status: { in: ["PENDING", "APPROVED"] } },
@@ -45,7 +45,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }
   }
   return <main className="shell pos-shell">
-    {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
+    {session.role === "BOSS" ? <BossHeader name={session.name} /> : <WorkerHeader name={session.name} active="/pos" />}
     <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
     <PosWorkspace
       key={session.id}
@@ -53,6 +53,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
       products={products}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
       canApprove={session.role === "BOSS"}
+      discountMinimumCylinders={settings.discountMinimumCylinders}
       restored={restored}
       restoreFailed={typeof discount === "string" && !restored}
     />

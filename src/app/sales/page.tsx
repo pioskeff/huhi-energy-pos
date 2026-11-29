@@ -41,7 +41,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   return <main className="shell">
     {owner ? <BossHeader name={actor.name} active="sales" /> : <WorkerHeader name={actor.name} active="/sales" />}
     <section className="content">
-      <div className="page-title-row"><h1 className="page-title">{owner ? "Sales" : "My sales"}</h1><Link className="secondary" href="/pos">New sale</Link></div>
+      <div className="page-title-row"><h1 className="page-title">{owner ? "Sales" : "My sales"}</h1>
+        {!owner && <Link className="secondary" href="/pos">New sale</Link>}
+      </div>
       <DateFilter action="/sales" period={scope.period} filters={filters} invalid={scope.invalid} keep={["view"]}>
         <label className="form-label">Receipt number<input name="receipt" maxLength={80} defaultValue={receipt} /></label>
       </DateFilter>

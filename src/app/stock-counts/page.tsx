@@ -60,7 +60,7 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
             <div className="cash-record-heading"><h3>{audit.auditCode}</h3><strong>{audit.status ? statuses[audit.status] : "Legacy count"}</strong></div>
             <p>{audit.user.name} · {stamp(audit.createdAt)}</p>
             {audit.notes && <p>{audit.notes}</p>}
-            {audit.reviewedBy && audit.reviewedAt && <p>Reviewed by {audit.reviewedBy.name} · {stamp(audit.reviewedAt)} · {audit.reviewNote}</p>}
+            {audit.reviewedBy && audit.reviewedAt && <p>Reviewed by {audit.reviewedBy.name} · {stamp(audit.reviewedAt)}{audit.reviewNote && ` · ${audit.reviewNote}`}</p>}
             <details open={audit.status === "PENDING"}>
               <summary>Full and empty count details</summary>
               <div className="table-wrap"><table>

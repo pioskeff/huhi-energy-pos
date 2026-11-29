@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatMinor, parseKes } from "@/lib/money";
 import { entryLabels } from "@/lib/inventory-labels";
+import { createRequestId } from "@/lib/request-id";
 
 type EntryType = keyof typeof entryLabels;
 type Product = { id: string; label: string; refillCostMinor: number; outrightCostMinor: number; costEstimated: boolean };
@@ -55,7 +56,7 @@ export function InventoryEntryForm({ products }: { products: Product[] }) {
     setBusy(true); setError(""); setReference("");
     try {
       const input = JSON.stringify(payload);
-      if (attempt.current?.input !== input) attempt.current = { input, id: crypto.randomUUID() };
+      if (attempt.current?.input !== input) attempt.current = { input, id: createRequestId() };
       const response = await fetch("/api/inventory/restock", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, requestId: attempt.current.id }),

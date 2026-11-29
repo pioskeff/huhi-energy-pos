@@ -56,7 +56,7 @@ export function DiscountReview({ quote }: { quote: DiscountQuote }) {
           <input value={note} onChange={event => setNote(event.target.value)} maxLength={500} required={choice === "REJECTED"} />
         </label>
       </fieldset>
-      <button className="secondary" disabled={busy}>{busy ? "Saving…" : "Save decision"}</button>
+      <button className="secondary" disabled={busy}>{busy ? "Saving…" : choice === "APPROVED" ? "Save approved rate" : "Save rejection"}</button>
       {message && <p className="error" role="alert">{message}</p>}
     </form>
   );

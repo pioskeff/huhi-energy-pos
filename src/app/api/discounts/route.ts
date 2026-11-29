@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSession } from "@/lib/auth";
+import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { db } from "@/lib/db";
 import { calculateDiscount, discountError, discountStatusSelect } from "@/lib/discounts";
 import { amountMinorSchema, requestFingerprint, uniqueConflict } from "@/lib/payment-records";
@@ -25,11 +26,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Only the owner can set a discount rate." }, { status: 403 });
   }
   const submissionHash = requestFingerprint({ clientId, items, reason, ownerRateMinor });
+  const findPrevious = () => db.discountRequest.findUnique({
+    where: { submissionId, workerId: user.id, submissionHash }, select: discountStatusSelect,
+  });
+  const previous = await findPrevious();
+  if (previous) return NextResponse.json({ quote: previous });
   try {
-    const quote = await db.$transaction(async tx => {
+    const result = await db.$transaction(async tx => {
+      if (user.role === "WORKER") {
+        const { discountMinimumCylinders: minimum } = await tx.businessSettings.findUniqueOrThrow({
+          where: { id: BUSINESS_SETTINGS_ID }, select: { discountMinimumCylinders: true },
+        });
+        if (minimum !== null && items.reduce((count, item) => count + item.quantity, 0) < minimum) {
+          return { minimum };
+        }
+      }
       const { client, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
       const direct = ownerRateMinor === undefined ? null : calculateDiscount(lines, ownerRateMinor);
-      return tx.discountRequest.create({
+      const quote = await tx.discountRequest.create({
         data: {
           submissionId, submissionHash, reason, workerId: user.id, clientId, clientName: client.name,
           subtotalMinor, orderHash, weightKg: lines.reduce((sum, line) => sum + line.quantity * line.sizeKg, 0),
@@ -46,13 +60,15 @@ export async function POST(request: Request) {
         },
         select: discountStatusSelect,
       });
+      return { quote };
     });
-    return NextResponse.json({ quote }, { status: 201 });
+    if (!result.quote) {
+      return NextResponse.json({ error: `Discount requests require at least ${result.minimum} cylinders per order.` }, { status: 400 });
+    }
+    return NextResponse.json({ quote: result.quote }, { status: 201 });
   } catch (error) {
     if (uniqueConflict(error)) {
-      const quote = await db.discountRequest.findUnique({
-        where: { submissionId, workerId: user.id, submissionHash }, select: discountStatusSelect,
-      });
+      const quote = await findPrevious();
       if (quote) return NextResponse.json({ quote });
       return NextResponse.json({ error: "This discount request was already submitted." }, { status: 409 });
     }

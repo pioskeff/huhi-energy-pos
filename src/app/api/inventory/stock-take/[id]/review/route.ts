@@ -4,20 +4,21 @@ import { requireActiveOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { recordStockMovement, stockIssue } from "@/lib/stock-ledger";
 
-const schema = z.object({ status: z.enum(["APPROVED", "REJECTED"]), note: z.string().trim().min(1).max(500) });
+const schema = z.object({ status: z.enum(["APPROVED", "REJECTED"]), note: z.string().trim().max(500).default("") });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const owner = await requireActiveOwner();
   if (!owner) return NextResponse.json({ error: "Only the owner can review stock variances." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Select a decision and enter a review note." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Select a decision and limit notes to 500 characters." }, { status: 400 });
   const { status, note } = parsed.data;
+  if (status === "REJECTED" && !note) return NextResponse.json({ error: "Enter a reason for rejecting the count." }, { status: 400 });
   const { id } = await params;
   try {
     await db.$transaction(async tx => {
       const review = await tx.stockTake.updateMany({
         where: { id, status: "PENDING" },
-        data: { status, reviewedById: owner.id, reviewedAt: new Date(), reviewNote: note },
+        data: { status, reviewedById: owner.id, reviewedAt: new Date(), reviewNote: note || null },
       });
       if (!review.count) throw new Error("COUNT_REVIEWED");
       if (status === "REJECTED") return;
@@ -29,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (item.expectedVersion !== item.product.stockVersion || !item.product.brand.isActive) throw new Error("COUNT_STALE");
         await recordStockMovement(tx, {
           productId: item.productId, userId: owner.id, type: "STOCK_TAKE_VARIANCE", referenceNo: audit.auditCode,
-          fullDelta: item.varianceFull, emptyDelta: item.varianceEmpty, notes: note,
+          fullDelta: item.varianceFull, emptyDelta: item.varianceEmpty, notes: note || audit.notes,
         });
       }
     });

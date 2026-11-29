@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { createRequestId } from "@/lib/request-id";
 
 export function StockCountForm({ products, operation }: { products: {
   id: string; label: string; fullQty: number; emptyQty: number; stockVersion: number;
@@ -10,6 +11,8 @@ export function StockCountForm({ products, operation }: { products: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [hasVariance, setHasVariance] = useState(false);
+  const [observation, setObservation] = useState("");
   const attempt = useRef<{ input: string; id: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -30,7 +33,7 @@ export function StockCountForm({ products, operation }: { products: {
     setBusy(true); setError(""); setMessage("");
     try {
       const input = JSON.stringify(payload);
-      if (attempt.current?.input !== input) attempt.current = { input, id: crypto.randomUUID() };
+      if (attempt.current?.input !== input) attempt.current = { input, id: createRequestId() };
       const response = await fetch(operation ? "/api/operations" : "/api/inventory/stock-take", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, requestId: attempt.current.id }),
@@ -44,6 +47,8 @@ export function StockCountForm({ products, operation }: { products: {
       setMessage(operation ? `${data.referenceNo} opened.` : `${data.stockTake.auditCode} saved. ${data.stockTake.status === "PENDING" ? "Variances sent to the owner." : "Counts matched."}`);
       attempt.current = null;
       form.reset();
+      setHasVariance(false);
+      setObservation("");
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the count.");
@@ -53,11 +58,23 @@ export function StockCountForm({ products, operation }: { products: {
   }
 
   const title = operation?.action === "OPEN" ? "Start Day" : operation?.action === "CLOSE" ? "End Day" : "Submit a physical count";
+  const observationField = <label className="form-label">{hasVariance ? "Observation for stock variance" : "Observation (optional)"}
+    <input name="notes" maxLength={500} required={hasVariance} value={observation} onChange={event => setObservation(event.target.value)} />
+  </label>;
 
   return (
-    <form className="card cash-form" onSubmit={submit}>
+    <form className="card cash-form" onSubmit={submit} onChange={event => {
+      if (!(event.target instanceof HTMLInputElement) || !/^(full|empty)-/.test(event.target.name)) return;
+      const values = new FormData(event.currentTarget);
+      const differs = (name: string, expected: number) => {
+        const value = values.get(name);
+        return value !== null && value !== "" && Number(value) !== expected;
+      };
+      setHasVariance(products.some(product => differs(`full-${product.id}`, product.fullQty) ||
+        differs(`empty-${product.id}`, product.emptyQty)));
+    }}>
       <h2>{title}</h2>
-      <p className="subtle">Count serviceable full and empty cylinders. Add an observation if any count differs.</p>
+      <p className="subtle">Count serviceable full and empty cylinders. An observation is required when a count differs.</p>
       <fieldset className="payment-entry" disabled={busy || !products.length}>
         <div className="table-wrap"><table>
           <thead><tr><th>SKU</th><th>Expected full / empty</th><th>Counted full</th><th>Counted empty</th></tr></thead>
@@ -69,8 +86,8 @@ export function StockCountForm({ products, operation }: { products: {
             </tr>
           ))}</tbody>
         </table></div>
-        <label className="form-label">Observations<input name="notes" maxLength={500} /></label>
-        {operation?.action === "CLOSE" && <label className="form-label">Closing exception
+        {hasVariance ? observationField : <details><summary>Add an observation (optional)</summary>{observationField}</details>}
+        {operation?.action === "CLOSE" && <label className="form-label">Closing exception (for unresolved issues)
           <input name="exceptionNote" maxLength={500} placeholder="Explain unresolved discrepancies or payment checks if applicable" />
           <span className="subtle">By closing with a note, you authorize closing the day and leave those issues open for review.</span>
         </label>}

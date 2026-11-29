@@ -156,6 +156,7 @@ model StaffRecoveryChange {
 }
 
 model BusinessSettings {
+  discountMinimumCylinders Int?
   id                     Int    @id
   version                Int    @default(0)
   businessName           String

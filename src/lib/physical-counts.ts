@@ -4,7 +4,7 @@ import { MAX_STOCK, stockReference } from "@/lib/stock-ledger";
 
 const count = z.number().int().min(0).max(MAX_STOCK);
 export const physicalCountSchema = z.object({
-  notes: z.string().trim().max(500),
+  notes: z.string().trim().max(500).default(""),
   items: z.array(z.object({
     productId: z.string().min(1).max(100), expectedVersion: z.number().int().min(0).max(2_147_483_647),
     countedFull: count, countedEmpty: count,

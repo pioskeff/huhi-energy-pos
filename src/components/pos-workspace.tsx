@@ -23,8 +23,9 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, products, paybill, canApprove, restored, restoreFailed }: {
+export function PosWorkspace({ accountId, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
   accountId: string; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+  discountMinimumCylinders: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
   const router = useRouter();
@@ -89,6 +90,7 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
   } : null;
   const activeQuoteId = quote && (quote.status === "PENDING" || quote.status === "APPROVED") ? quote.id : null;
   const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+  const needsMoreCylinders = !canApprove && discountMinimumCylinders !== null && itemCount < discountMinimumCylinders;
 
   useEffect(() => {
     if (draftReady) return;
@@ -370,15 +372,21 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, restore
       <div className="cart-lines">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-main"><strong>{line.product.brand.name} {line.product.sizeKg} kg</strong><span>{line.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"} · {kes(line.unitPrice)}</span></div><div className="quantity-controls"><button onClick={() => adjust(line.key, -1)} aria-label="Decrease quantity"><Minus size={15} /></button><b>{line.quantity}</b><button onClick={() => adjust(line.key, 1)} aria-label="Increase quantity"><Plus size={15} /></button><button className="delete-line" onClick={() => void removeLine(line.key)} aria-label="Remove item"><Trash2 size={17} /></button></div><strong className="line-subtotal">{kes(line.unitPrice * line.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingBag size={26} /><strong>Your order is empty</strong><span>Tap a cylinder to add it.</span></div>}</div>
       {error && <div className="pos-error" role="alert">{error}</div>}
       <div className="cart-bottom">
-        {order && <div className="cart-discount">
+        {(order || (!canApprove && itemCount > 0)) && <div className="cart-discount">
           {quote?.status === "PENDING" && <p role="status">Discount requested. Awaiting owner approval.</p>}
-          {approved && <p role="status">Owner discount −{formatMinor(approved.amountMinor)}</p>}
+          {approved && <p role="status">Owner discount −{formatMinor(approved.amountMinor)}{quote?.rateMinor !== null && quote?.rateMinor !== undefined &&
+            ` · ${formatMinor(quote.rateMinor)} per kg`}</p>}
           {quote?.status === "REJECTED" && <p role="status">The owner declined the discount.</p>}
           {quote?.status === "INVALIDATED" && <p role="status">The discount no longer applies. Check current prices before submitting a new request.</p>}
           {quote?.status === "USED" && <p role="status">This order was completed elsewhere. Clear it before starting another sale.</p>}
           {activeQuoteId
             ? <button className="link-button" disabled={withdrawing} onClick={() => void withdrawDiscount()}>Withdraw discount</button>
-            : quote?.status !== "USED" && <button className="link-button" disabled={busy} onClick={() => setDiscountOpen(true)}>{canApprove ? "Set owner discount" : "Request discount"}</button>}
+            : quote?.status !== "USED" && <>
+              {!order && <p className="subtle">Select a customer to request a discount for these cylinders.</p>}
+              {needsMoreCylinders && <p className="subtle">Discount requests require at least {discountMinimumCylinders} cylinders per order.</p>}
+              <button className="secondary full" disabled={!order || !online || busy || withdrawing || needsMoreCylinders}
+                onClick={() => setDiscountOpen(true)}>{canApprove ? "Set owner discount" : "Request discount"}</button>
+            </>}
         </div>}
         <div className="cart-total"><span>{approved ? "Amount due" : "Total"}</span><strong>{formatMinor(payableMinor)}</strong></div>
         <button className="secondary danger full" disabled={!cart.length || busy || withdrawing} onClick={() => void clearCart()}>Clear order</button>

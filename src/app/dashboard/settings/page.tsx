@@ -20,6 +20,7 @@ export default async function BusinessSettingsPage() {
       paybillNumber: true,
       paybillAccount: true,
       cashDepositDestination: true,
+      discountMinimumCylinders: true,
     },
   });
 

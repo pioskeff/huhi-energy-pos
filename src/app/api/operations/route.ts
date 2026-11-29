@@ -44,6 +44,9 @@ export async function POST(request: Request) {
   }
   const previous = await replay();
   if (previous) return previous;
+  if (input.action === "OPEN" && actor.role !== "WORKER") {
+    return NextResponse.json({ error: "The worker on duty starts the day with an opening stock count." }, { status: 403 });
+  }
 
   try {
     const result = await db.$transaction(async tx => {

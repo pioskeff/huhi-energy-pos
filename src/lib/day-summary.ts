@@ -83,3 +83,6 @@ export async function dayMovements(tx: Prisma.TransactionClient, dayId: string) 
     fullDelta: row._sum.fullDelta ?? 0, emptyDelta: row._sum.emptyDelta ?? 0,
   }));
 }
+export function needsCashResolutionNote(issue: { actualMinor: number | null; explanation: string | null }) {
+  return issue.actualMinor === null || !issue.explanation?.trim();
+}

@@ -78,9 +78,9 @@ export function InventoryWorkspace() {
   return (
     <section className="content inventory-content">
       <div className="page-title-row">
-        <div><h1 className="page-title">Cylinder inventory</h1><p className="subtle">Main yard · Stock by brand and size</p></div>
+        <div><h1 className="page-title">Inventory management</h1><p className="subtle">Review yard stock, manage prices and costs, and approve stock counts.</p></div>
         <div className="inventory-actions">
-          <Link className="secondary" href="/stock-counts">Stock counts{data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
+          <Link className="secondary" href="/stock-counts?view=pending">Review stock counts{data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
           <Link className="secondary" href="/dashboard/inventory/movements">Stock movement history</Link>
           <Link className="primary" href="/dashboard/purchases">Purchases and stock entries</Link>
           <button className="secondary" onClick={() => setBrandOpen(true)}><Plus size={17} /> Add gas brand</button>
@@ -89,13 +89,13 @@ export function InventoryWorkspace() {
       {error && <div className="inline-alert error-alert" role="alert">{error}</div>}
       {notice && <div className="inline-alert success-alert" role="status">{notice}</div>}
       <div className="stat-grid inventory-stats">
-        {[["Full cylinders", summary.full], ["Available to sell", summary.full - summary.reserved],
+        {[["Full cylinders", summary.full], ["Unreserved full cylinders", summary.full - summary.reserved],
           ["Empty shells", summary.empty], ["Quarantined cylinders", summary.damaged]].map(([title, value]) => (
           <article className="card stat" key={title}><div className="stat-label">{title}</div><div className="stat-value">{value}</div></article>
         ))}
       </div>
       <section className="card inventory-card">
-        <div className="section-head"><h2>Yard balances and unit costs</h2><button className="secondary refresh-button" onClick={() => void load(data.page)} disabled={loading}><RefreshCw size={15} /> Refresh</button></div>
+        <div className="section-head"><h2>Stock levels, prices and costs</h2><button className="secondary refresh-button" onClick={() => void load(data.page)} disabled={loading}><RefreshCw size={15} /> Refresh</button></div>
         <div className="table-wrap"><table>
           <thead><tr><th>SKU</th><th>Full / reserved</th><th>Empty</th><th>Damaged full / empty</th><th>Selling refill / outright</th><th>Cost refill / outright</th><th>Actions</th></tr></thead>
           <tbody>{data.products.map(product => (

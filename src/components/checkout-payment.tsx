@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useOnline } from "@/components/connection-notice";
 import { formatMinor, parseKes } from "@/lib/money";
 import { clearCheckoutId, readCheckoutId, saveCheckoutId } from "@/lib/pos-draft";
+import { createRequestId } from "@/lib/request-id";
 import type { SaleOrder } from "@/lib/sale-order";
 
 export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, paybill, discount, returnProducts, onClose, onComplete, onPending }: {
@@ -43,6 +44,13 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
   const validReturns = !refills || returnMode === "none" || (returnMode === "received" && returns.length > 0 &&
     returned.every(line => line.productId && Number.isInteger(line.quantity) && line.quantity > 0) &&
     new Set(returned.map(line => line.productId)).size === returned.length && returnedCount <= refills);
+  const needsReference = isPaybill && !referenceCode.trim();
+  const missingStep = !validReturns
+    ? (returnMode === "received" ? "Check the returned shell types and quantities." : "Choose whether the customer returned empty shells.")
+    : needsReference ? "Enter the M-Pesa transaction reference."
+    : !validAmount ? (isPaybill ? "Enter the exact Paybill amount received." : "Enter the cash received or use the exact amount.")
+    : !confirmed ? (isPaybill ? "Confirm you checked the M-Pesa payment." : "Tick “I received the cash” to complete the sale.")
+    : "";
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -62,7 +70,7 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!navigator.onLine || busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())) return;
+    if (!navigator.onLine || busy || missingStep) return;
     const payment = isPaybill
       ? { method, receivedMinor, referenceCode, source, payerPhone, notes }
       : { method, receivedMinor };
@@ -76,7 +84,7 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
         onPending(storedId);
         return;
       }
-      const requestId = knownId ?? crypto.randomUUID();
+      const requestId = knownId ?? createRequestId();
       const body = attempt.current?.body ?? JSON.stringify({
         ...order, requestId, payment,
         ...(refills ? { emptyReturns: returnMode === "none" ? [] : returned } : {}),
@@ -117,6 +125,8 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
       // Serialize submissions for the same signed-in account across browser tabs.
       if (navigator.locks) await navigator.locks.request(`huhi:pos:checkout:${accountId}`, record);
       else await record();
+    } catch {
+      setError("Could not start checkout in this browser. Reload the POS and try again.");
     } finally {
       setBusy(false);
     }
@@ -211,12 +221,13 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
             {isPaybill ? "I checked the M-Pesa confirmation." : "I received the cash."}
           </label>
         </fieldset>
-        {!online && <p role="status" className="connection-notice">You’re offline. Reconnect to submit this checkout.</p>}
-        {error && <p className="error" role="alert">{error}</p>}
         </div>
         <div className="checkout-dialog-actions">
+          {!online && <p role="status" className="connection-notice">You’re offline. Reconnect to submit this checkout.</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          {online && missingStep && !busy && !retryOnly && <p className="subtle" role="status">{missingStep}</p>}
           <button type="button" className="secondary" onClick={onClose} disabled={busy || retryOnly}>Back</button>
-          <button type="submit" className="primary" disabled={!online || busy || !validAmount || !validReturns || !confirmed || (isPaybill && !referenceCode.trim())}>
+          <button type="submit" className="primary" disabled={!online || busy || Boolean(missingStep)}>
             {busy ? "Recording…" : retryOnly ? "Retry checkout" : "Complete sale"}
           </button>
         </div>

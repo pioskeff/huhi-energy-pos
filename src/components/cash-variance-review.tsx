@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-export function CashVarianceReview({ id }: { id: string }) {
+export function CashVarianceReview({ id, noteRequired }: { id: string; noteRequired: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -25,7 +25,10 @@ export function CashVarianceReview({ id }: { id: string }) {
     }
   }
   return <form className="payment-review" onSubmit={submit}>
-    <label className="form-label">Resolution note<input name="note" maxLength={500} required disabled={busy} /></label>
+    <label className="form-label">{noteRequired ? "Resolution note (required)" : "Resolution note (optional)"}
+      <input name="note" maxLength={500} required={noteRequired} disabled={busy} />
+      {noteRequired && <span className="subtle">Record how you resolved the missing or undocumented cash count.</span>}
+    </label>
     <button className="secondary" disabled={busy}>{busy ? "Saving…" : "Resolve issue"}</button>
     {error && <p className="error" role="alert">{error}</p>}
   </form>;

@@ -24,10 +24,12 @@ export default async function OwnerDiscountsPage({ searchParams }: {
     <main className="shell">
       <BossHeader name={owner.name} active="discounts" />
       <section className="content cash-workspace">
-        <div className="page-title-row"><h1 className="page-title">Discounts</h1><Link className="secondary" href="/pos">Open POS</Link></div>
+        <div className="page-title-row"><div><h1 className="page-title">Discount requests</h1>
+          <p className="subtle">Review worker orders and approve a discount rate in KES per kilogram.</p></div>
+        </div>
         <nav className="payment-filters" aria-label="Discount requests">
           <Link href="/dashboard/discounts" aria-current={pendingOnly ? "page" : undefined}>Awaiting review</Link>
-          <Link href="/dashboard/discounts?view=all" aria-current={!pendingOnly ? "page" : undefined}>All requests</Link>
+          <Link href="/dashboard/discounts?view=all" aria-current={!pendingOnly ? "page" : undefined}>All requests and decisions</Link>
         </nav>
         <section className="card cash-list">
           {records.length ? records.slice(0, RECORD_PAGE_SIZE).map(record => (
