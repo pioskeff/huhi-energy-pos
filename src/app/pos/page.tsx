@@ -45,7 +45,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }
   }
   return <main className="shell pos-shell">
-    {session.role === "BOSS" ? <BossHeader name={session.name} /> : <WorkerHeader name={session.name} active="/pos" />}
+    {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
     <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
     <PosWorkspace
       key={session.id}

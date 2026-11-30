@@ -3,6 +3,7 @@ import { AndroidInstallProvider } from "@/components/android-install";
 import { ConnectionNotice } from "@/components/connection-notice";
 import { LaunchIntro } from "@/components/launch-intro";
 import "./globals.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: "HUHI Energy | Smart POS",
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#e31e24",
+  viewportFit: "cover",
   interactiveWidget: "resizes-content",
 };
 

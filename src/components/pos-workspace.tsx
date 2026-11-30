@@ -307,9 +307,8 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, discoun
   }
 
   return <div className="pos-app">
-    <div className="pos-rail"><div className="rail-active"><ShoppingBag size={20} /><span>POS</span></div><button className="rail-link" onClick={openHistory}><History size={19} /><span>Deliveries</span></button><div className="rail-spacer" /><span className="rail-dot" title="Worker terminal" /></div>
     <div className="pos-center">
-      <div className="pos-heading"><div><div className="eyebrow">Worker terminal</div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><Link className="secondary" href="/stock-counts">Stock count</Link><Link className="secondary" href="/pos/discounts">My discounts</Link><Link className="secondary" href="/pos/cash">My cash</Link><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
+      <div className="pos-heading"><div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
 
       {pendingId && <section className="checkout-recovery card" aria-label="Interrupted checkout">
         <strong>Interrupted checkout</strong>
@@ -366,7 +365,8 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, discoun
       })}</div>
     </div>
 
-    <aside id="pos-order" className={`checkout-panel ${cartOpen ? "cart-expanded" : ""}`}>
+    <aside id="pos-order" className={`checkout-panel ${cartOpen ? "cart-expanded" : ""}`} aria-label="Order summary"
+      onKeyDown={event => { if (event.key === "Escape") setCartOpen(false); }}>
       <div className="cart-head"><div><h2>Order summary</h2><span>{itemCount} cylinder{itemCount === 1 ? "" : "s"} selected</span></div><button className="icon-button mobile-close" onClick={() => setCartOpen(false)} aria-label="Close order"><X /></button></div>
       <div className="cart-client"><span className="client-initial">{client ? client.name.slice(0, 1).toUpperCase() : <UserRoundPlus size={18} />}</span><span>{client ? <><strong>{client.name}</strong><small>{client.phone}</small></> : <span className="subtle">Choose a client to continue</span>}</span><button className="link-button" onClick={() => { setCartOpen(false); setClientSearchOpen(true); setQuery(""); }}>Select</button></div>
       <div className="cart-lines">{cart.length ? cart.map(line => <div className="cart-line" key={line.key}><div className="cart-line-main"><strong>{line.product.brand.name} {line.product.sizeKg} kg</strong><span>{line.itemType === "REFILL_SWAP" ? "Refill swap" : "Outright purchase"} · {kes(line.unitPrice)}</span></div><div className="quantity-controls"><button onClick={() => adjust(line.key, -1)} aria-label="Decrease quantity"><Minus size={15} /></button><b>{line.quantity}</b><button onClick={() => adjust(line.key, 1)} aria-label="Increase quantity"><Plus size={15} /></button><button className="delete-line" onClick={() => void removeLine(line.key)} aria-label="Remove item"><Trash2 size={17} /></button></div><strong className="line-subtotal">{kes(line.unitPrice * line.quantity)}</strong></div>) : <div className="empty-cart"><ShoppingBag size={26} /><strong>Your order is empty</strong><span>Tap a cylinder to add it.</span></div>}</div>

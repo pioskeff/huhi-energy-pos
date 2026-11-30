@@ -96,14 +96,16 @@ export function InventoryWorkspace() {
       </div>
       <section className="card inventory-card">
         <div className="section-head"><h2>Stock levels, prices and costs</h2><button className="secondary refresh-button" onClick={() => void load(data.page)} disabled={loading}><RefreshCw size={15} /> Refresh</button></div>
-        <div className="table-wrap"><table>
+        <div className="table-wrap"><table className="inventory-stock-table" role="table" aria-label="Stock levels, prices and costs">
           <thead><tr><th>SKU</th><th>Full / reserved</th><th>Empty</th><th>Damaged full / empty</th><th>Selling refill / outright</th><th>Cost refill / outright</th><th>Actions</th></tr></thead>
           <tbody>{data.products.map(product => (
             <tr key={product.id}>
-              <td>{label(product)}</td><td>{product.fullQty} / {product.reservedQty}</td><td>{product.emptyQty}</td>
-              <td>{product.damagedFullQty} / {product.damagedEmptyQty}</td>
-              <td>{product.refillPrice && product.outrightPrice ? `${formatMinor(product.refillPrice * 100)} / ${formatMinor(product.outrightPrice * 100)}` : "Prices not set"}</td>
-              <td>{formatMinor(product.refillCostMinor)} / {formatMinor(product.outrightCostMinor)}{product.costEstimated && " (sample)"}</td>
+              <td className="stock-sku">{label(product)}</td>
+              <td><span className="stock-label" aria-hidden="true">Full / reserved</span>{product.fullQty} / {product.reservedQty}</td>
+              <td><span className="stock-label" aria-hidden="true">Empty shells</span>{product.emptyQty}</td>
+              <td><span className="stock-label" aria-hidden="true">Damaged full / empty</span>{product.damagedFullQty} / {product.damagedEmptyQty}</td>
+              <td><span className="stock-label" aria-hidden="true">Selling refill / outright</span>{product.refillPrice && product.outrightPrice ? `${formatMinor(product.refillPrice * 100)} / ${formatMinor(product.outrightPrice * 100)}` : "Prices not set"}</td>
+              <td><span className="stock-label" aria-hidden="true">Cost refill / outright</span>{formatMinor(product.refillCostMinor)} / {formatMinor(product.outrightCostMinor)}{product.costEstimated && " (sample)"}</td>
               <td><button className="link-button" onClick={() => setEditor({ product, type: "price" })}>Edit prices</button>
                 <button className="link-button" onClick={() => setEditor({ product, type: "cost" })}>Edit costs</button></td>
             </tr>
