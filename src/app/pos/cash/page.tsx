@@ -4,6 +4,7 @@ import { DepositForm } from "@/components/deposit-form";
 import { DepositHistory } from "@/components/deposit-history";
 import { DateFilter } from "@/components/date-filter";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { WorkerHeader } from "@/components/worker-header";
 import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
@@ -36,6 +37,7 @@ export default async function WorkerCashPage({ searchParams }: { searchParams: P
   const initialDate = new Date(Date.UTC(year, month, day, hour, now.getUTCMinutes())).toISOString().slice(0, 16);
   return (
     <main className="shell">
+      {session.role === "MANAGER" && <WorkspaceHeader name={session.name} active="/pos/cash" manager />}
       {session.role === "WORKER" && <WorkerHeader name={session.name} active="/pos/cash" />}
       <div className="content cash-workspace">
       <div className="page-title-row">

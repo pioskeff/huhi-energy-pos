@@ -2,24 +2,26 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { DateFilter } from "@/components/date-filter";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { InventoryEntryForm } from "@/components/inventory-entry-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
-import { requireActiveOwner } from "@/lib/auth";
+import { requireInventoryOperator } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { entryLabels } from "@/lib/inventory-labels";
 import { formatMinor } from "@/lib/money";
 import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
 
 export default async function PurchasesPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
-  const owner = await requireActiveOwner();
-  if (!owner) redirect("/");
+  const operator = await requireInventoryOperator();
+  if (!operator) redirect("/");
+  const owner = operator.role === "BOSS";
   const filters = await searchParams;
   const scope = recordDateFilter(filters);
   const page = readPage(filters.page);
   const [products, entries] = await Promise.all([
     db.gasProduct.findMany({
       where: { brand: { isActive: true } },
-      select: { id: true, sizeKg: true, refillCostMinor: true, outrightCostMinor: true, costEstimated: true, brand: { select: { name: true } } },
+      select: { id: true, sizeKg: true, fullQty: true, reservedQty: true, emptyQty: true, refillCostMinor: true, outrightCostMinor: true, costEstimated: true, brand: { select: { name: true } } },
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.inventoryEntry.findMany({
@@ -33,11 +35,11 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   ]);
   return (
     <main className="shell">
-      <BossHeader name={owner.name} active="purchases" />
+      {owner ? <BossHeader name={operator.name} active="purchases" /> : <WorkspaceHeader name={operator.name} active="/dashboard/purchases" manager />}
       <section className="content cash-workspace">
-        <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
+        <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href={owner ? "/dashboard/inventory" : "/operations"}>{owner ? "Back to inventory" : "Daily operations"}</Link></div>
         <div className="cash-layout">
-          <InventoryEntryForm products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
+          <InventoryEntryForm canAdjust={owner} products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
           <section className="card cash-list">
             <h2>Entry history</h2>
             <DateFilter action="/dashboard/purchases" period={scope.period} filters={filters} invalid={scope.invalid} />

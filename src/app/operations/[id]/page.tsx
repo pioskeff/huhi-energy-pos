@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { DayCashBreakdown, DayStockMovements } from "@/components/day-breakdown";
+import { FieldStockReturns, fieldReturnSelect } from "@/components/field-stock-returns";
 import { PrintButton } from "@/components/print-button";
 import { getActiveSession } from "@/lib/auth";
 import { closeReportSchema } from "@/lib/day-summary";
@@ -23,6 +24,7 @@ export default async function ClosingReport({ params }: { params: Promise<{ id: 
     include: {
       openedBy: { select: { name: true } }, closedBy: { select: { name: true } },
       opening: countDetails, closing: countDetails,
+      fieldReturns: { where: owner ? undefined : { workerId: user.id }, select: fieldReturnSelect, orderBy: { createdAt: "asc" } },
       cashVariances: {
         where: owner ? undefined : { workerId: user.id },
         include: { worker: { select: { name: true } }, resolvedBy: { select: { name: true } } },
@@ -56,7 +58,7 @@ export default async function ClosingReport({ params }: { params: Promise<{ id: 
         </div>
         {day.exceptionNote && <p><strong>Closed with an exception.</strong> {(owner || day.closedById === user.id) && day.exceptionNote}</p>}
         <section>
-          <h2>Physical stock</h2>
+          <h2>Physical yard stock</h2>
           <p className="subtle">Values show full / empty. Opening {day.opening.auditCode} · Closing {day.closing.auditCode}.</p>
           <div className="table-wrap"><table>
             <thead><tr><th>SKU</th><th>Opening expected</th><th>Opening counted</th><th>Closing expected</th><th>Closing counted</th><th>Closing variance</th></tr></thead>
@@ -71,6 +73,9 @@ export default async function ClosingReport({ params }: { params: Promise<{ id: 
             })}</tbody>
           </table></div>
         </section>
+        {day.fieldReturns.length > 0 && <section><h2>Field stock handbacks</h2>
+          <FieldStockReturns records={day.fieldReturns} canReview={user.role === "BOSS"} />
+        </section>}
         <section><h2>Stock movements</h2><DayStockMovements rows={report.movements} /></section>
         <section><h2>Cash and payments at close</h2><DayCashBreakdown rows={cash} /></section>
         {day.cashOutflows.length > 0 && <section><h2>Authorized outflows</h2><ul className="discount-lines">

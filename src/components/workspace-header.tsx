@@ -53,7 +53,12 @@ const workerGroups = [
 
 const managerGroups = [{ title: "Yard", links: [
   { href: "/operations", label: "Daily operations", short: "Operations", icon: CalendarDays },
+  { href: "/pos", label: "Yard POS", short: "POS", icon: ShoppingBag },
+  { href: "/sales", label: "Yard and worker sales", short: "Sales", icon: History },
+  { href: "/dashboard/purchases", label: "Inventory entries", short: "Inventory", icon: PackagePlus },
   { href: "/stock-counts", label: "Stock counts", short: "Counts", icon: ClipboardCheck },
+  { href: "/pos/discounts", label: "My discounts", icon: Tags },
+  { href: "/pos/cash", label: "My cash", icon: Wallet },
 ] }] satisfies { title: string; links: Destination[] }[];
 
 const ownerTabs = ["/dashboard", "/pos", "/dashboard/inventory"];
@@ -63,7 +68,7 @@ export function WorkspaceHeader({ name, active, owner = false, manager = false }
   const [collapsed, setCollapsed] = useState(false);
   const more = useRef<HTMLDialogElement>(null);
   const groups = manager ? managerGroups : owner ? ownerGroups : workerGroups;
-  const tabs = manager ? ["/operations", "/stock-counts"] : owner ? ownerTabs : workerTabs;
+  const tabs = manager ? ["/operations", "/pos", "/sales"] : owner ? ownerTabs : workerTabs;
   const destinations = groups.flatMap<Destination>(group => group.links);
   const title = destinations.find(link => link.href === active)?.label ?? "Workspace";
   const role = manager ? "Manager" : owner ? "Owner" : "Worker";
@@ -96,12 +101,12 @@ export function WorkspaceHeader({ name, active, owner = false, manager = false }
         {group.links.map(link => navLink(link))}
       </div>)}
     </nav>
-    <nav className={manager ? "workspace-tabs manager-tabs" : "workspace-tabs"} aria-label={role + " navigation"}>
+    <nav className="workspace-tabs" aria-label={role + " navigation"}>
       {tabs.map(href => navLink(destinations.find(link => link.href === href)!, true))}
-      {!manager && <button type="button" className={tabs.includes(active) ? undefined : "section-active"}
+      <button type="button" className={tabs.includes(active) ? undefined : "section-active"}
         aria-haspopup="dialog" onClick={() => more.current?.showModal()}>
         <Ellipsis size={21} aria-hidden="true" /><span>More</span>
-      </button>}
+      </button>
     </nav>
     <dialog className="workspace-more" ref={more} aria-labelledby="workspace-more-title">
       <div className="workspace-more-head">

@@ -66,6 +66,7 @@ enum MovementType {
   AUTHORIZED_ADJUSTMENT
   OPENING_STOCK
   FIELD_ISSUE
+  FIELD_RETURN
 }
 
 enum InventoryEntryType {
@@ -85,6 +86,9 @@ enum StockTakeStatus {
 }
 
 model User {
+  fieldReturns          FieldStockReturn[] @relation("FieldReturnWorker")
+  receivedFieldReturns  FieldStockReturn[] @relation("FieldReturnManager")
+  reviewedFieldReturns  FieldStockReturn[] @relation("FieldReturnReviewer")
   fieldStock          FieldStockBalance[]
   fieldStockReceived  FieldStockIssue[] @relation("FieldStockWorker")
   fieldStockIssued    FieldStockIssue[] @relation("FieldStockManager")
@@ -437,6 +441,7 @@ model StockTake {
 }
 
 model BusinessDay {
+  fieldReturns FieldStockReturn[]
   fieldStock  FieldStockBalance[]
   fieldIssues FieldStockIssue[]
   id            String   @id @default(cuid())
@@ -496,6 +501,29 @@ model FieldStockIssue {
   createdAt   DateTime    @default(now())
 
   @@index([dayId, createdAt])
+}
+
+model FieldStockReturn {
+  requestId     String      @id
+  requestHash   String
+  referenceNo   String      @unique
+  dayId         String
+  day           BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  workerId      String
+  worker        User        @relation("FieldReturnWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  managerId     String
+  manager       User        @relation("FieldReturnManager", fields: [managerId], references: [id], onDelete: Restrict)
+  items         Json
+  hasVariance   Boolean
+  note          String
+  createdAt     DateTime    @default(now())
+  reviewedAt    DateTime?
+  reviewedById  String?
+  reviewedBy    User?       @relation("FieldReturnReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewNote    String?
+
+  @@unique([dayId, workerId])
+  @@index([hasVariance, reviewedAt, createdAt])
 }
 
 model DayCashCount {

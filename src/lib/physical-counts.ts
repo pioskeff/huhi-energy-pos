@@ -30,7 +30,6 @@ export async function savePhysicalCount(tx: Prisma.TransactionClient, input: z.i
     };
   });
   const requiresReview = lines.some(line => line.varianceFull !== 0 || line.varianceEmpty !== 0);
-  if (requiresReview && !notes) throw new Error("COUNT_REASON");
   return tx.stockTake.create({ data: {
     auditCode: stockReference("AUD"), conductedBy: actorId, ...request, notes: notes || null,
     status: requiresReview ? "PENDING" : "MATCHED", items: { create: lines },
@@ -40,6 +39,5 @@ export async function savePhysicalCount(tx: Prisma.TransactionClient, input: z.i
 export function countIssue(error: unknown) {
   if (!(error instanceof Error)) return null;
   if (error.message === "COUNT_STALE") return { status: 409, error: "Stock changed after this sheet was loaded. Reload it and recount." };
-  if (error.message === "COUNT_REASON") return { status: 400, error: "Enter what you observed for the stock variance." };
   return null;
 }

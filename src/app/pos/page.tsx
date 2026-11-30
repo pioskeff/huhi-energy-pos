@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { DayStatus } from "@/components/day-status";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { WorkerHeader } from "@/components/worker-header";
 import { PosWorkspace, type RestoredDiscount } from "@/components/pos-workspace";
 import { getActiveSession } from "@/lib/auth";
@@ -13,7 +14,6 @@ import { activeBusinessDay } from "@/lib/active-business-day";
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ discount?: string | string[] }> }) {
   const session = await getActiveSession();
   if (!session) redirect("/login");
-  if (session.role === "MANAGER") redirect("/operations");
   const { discount } = await searchParams;
   const [products, settings, saved, day] = await Promise.all([
     db.gasProduct.findMany({
@@ -37,6 +37,9 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     where: { dayId: day.id, workerId: session.id },
     select: { productId: true, fullQty: true, emptyQty: true },
   }) : [];
+  const handback = fieldSale && day ? await db.fieldStockReturn.findUnique({
+    where: { dayId_workerId: { dayId: day.id, workerId: session.id } }, select: { referenceNo: true },
+  }) : null;
   const assigned = new Map(fieldStock.map(row => [row.productId, row]));
   const catalogue = fieldSale ? products.map(product => ({
     ...product, fullQty: assigned.get(product.id)?.fullQty ?? 0, reservedQty: 0,
@@ -56,12 +59,13 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }
   }
   return <main className="shell pos-shell">
-    {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
+    {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : session.role === "MANAGER" ? <WorkspaceHeader name={session.name} active="/pos" manager /> : <WorkerHeader name={session.name} active="/pos" />}
     <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} worker={session.role === "WORKER"} />
     <PosWorkspace
       key={session.id}
       accountId={session.id}
-      checkoutLocked={session.role === "WORKER" && !day}
+      checkoutLocked={fieldSale && (!day || !!handback)}
+      handbackReference={handback?.referenceNo}
       products={catalogue}
       fieldSale={fieldSale}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}

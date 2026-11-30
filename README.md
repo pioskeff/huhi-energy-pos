@@ -7,7 +7,7 @@ Responsive point of sale, cylinder inventory, and executive reporting for HUHI E
 - Next.js App Router, React, TypeScript
 - Tailwind CSS v4 and Lucide
 - Prisma ORM with PostgreSQL
-- HTTP-only signed session cookies with BOSS / WORKER roles
+- HTTP-only signed session cookies with BOSS / MANAGER / WORKER roles
 
 ## Local setup
 
@@ -70,7 +70,8 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 
 - In **Boss → Inventory → Purchases and stock entries**, record new stock, supplier exchanges, customer or supplier returns, quarantine, and authorized adjustments. Supplier exchanges record full cylinders received and empty shells sent independently by SKU. The movement ledger stores before/after quantities, the user, reason, and a reference.
 - Refills require the cashier to record the actual empty shells received in checkout, including zero if applicable. Record additional or standalone returns separately. Outright sales decrease full stock. Customer and supplier returns in this screen are physical stock entries; any resulting refund or supplier credit follows its own financial workflow.
-- **Stock counts** is available to the manager and from owner inventory. An observation is optional when the stock matches and required for a variance. The owner can approve without another note. Rejection requires a reason. A later movement on an affected SKU requires a fresh count before approval. Quarantined stock stays separate from usable full and empty balances.
+- The manager records purchases, supplier exchanges, physical returns and quarantined stock in **Inventory entries**. The owner retains direct stock adjustments, stock count approvals, and catalogue price and cost edits.
+- **Stock counts** is available to the manager and from owner inventory. A stock-count observation is optional, including when the count differs. Differences go to the owner for approval. The owner can approve without another note. Rejection requires a reason. A later movement on an affected SKU requires a fresh count before approval. Quarantined stock stays separate from usable full and empty balances.
 - **Edit costs** sets separate costs for refill and outright sales. Initial sample costs are 70% of list prices and are marked as estimates. A completed sale stores the unit cost and estimate flag at checkout. Historical sales without cost data remain unknown. The current approach uses the catalogue cost at time of sale. It is not FIFO or weighted average. Purchase costs and additional acquisition costs are stored per receipt and do not silently update catalogue costs.
 
 ### V2.1 Phase 5 daily operations
@@ -99,8 +100,13 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 ### Manager Phase 2 field stock
 
 - Start the yard session, then use **Daily operations → Field stock** to issue full cylinders to an active Worker by SKU. Use the same form for top-ups and retain the issue reference for audit.
-- Worker checkout uses the worker's assigned full cylinders for the open session. Collected empty shells accrue to the worker by SKU. Owners still record counter sales against yard stock.
-- End Day blocks while workers hold stock. Field handback and variance resolution are Phase 3. Keep Phase 2 on the development branch until that workflow is available for live use.
+- Worker checkout uses the worker's assigned full cylinders for the open session. Collected empty shells accrue to the worker by SKU. Managers and Owners record counter sales against available yard stock. Managers can request owner-approved discounts and see their own sales and Worker sales.
+
+### Manager Phase 3 field handback
+
+- In **Daily operations → Field stock**, receive each assigned worker’s final handback. Count the full cylinders and empty shells actually received by SKU. Confirm zero even when everything was sold and no shells were collected.
+- A final handback credits actual quantities to the yard and ends that worker’s field sales and top-ups for the session. Record a note for shortages or excess. The owner reviews discrepancies without changing the recorded quantities.
+- End Day requires a final handback for every assigned worker and an exception note for unresolved differences. The closing report includes handbacks and their discrepancies.
 
 ## Security and domain notes
 

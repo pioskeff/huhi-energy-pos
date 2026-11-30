@@ -197,7 +197,6 @@ async function release(t) {
     assert.match(await workerPos.text(), /Waiting for the manager to open the day/);
     const beforeOpening = checkout([line(six, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 1000000 });
     await request("/api/sales/checkout", { as: "worker", body: beforeOpening, status: 409 });
-    await request("/api/sales/checkout", { as: "manager", body: beforeOpening, status: 403 });
     await request("/api/operations", { as: "worker", body: opening, status: 403 });
     day = await request("/api/operations", { as: "manager", body: opening, status: 201 });
     assert.deepEqual(await request("/api/operations", { as: "manager", body: opening }), day);
@@ -332,9 +331,14 @@ async function release(t) {
     assert.equal(await db.inventoryEntry.count(), 1);
     const physical = await countInput(true);
     const { notes, ...withoutObservation } = physical;
+    assert.ok(notes);
+    const countPage = await request("/stock-counts", { as: "manager", raw: true });
+    const countForm = await countPage.text();
+    assert.match(countForm, /Stock observation \(optional\)/);
+    assert.doesNotMatch(countForm, /<input[^>]*name="notes"[^>]*required/);
     await request("/api/inventory/stock-take", { as: "worker", body: physical, status: 403 });
-    await request("/api/inventory/stock-take", { as: "manager", body: withoutObservation, status: 400 });
-    const { stockTake } = await request("/api/inventory/stock-take", { as: "manager", body: physical, status: 201 });
+    const { stockTake } = await request("/api/inventory/stock-take", { as: "manager", body: withoutObservation, status: 201 });
+    assert.equal((await db.stockTake.findUniqueOrThrow({ where: { id: stockTake.id } })).notes, null);
     assert.equal(stockTake.status, "PENDING");
     const before = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
     const review = { status: "APPROVED" };
@@ -344,7 +348,8 @@ async function release(t) {
     const after = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
     assert.equal(after.fullQty, before.fullQty - 1);
     assert.equal(after.emptyQty, before.emptyQty + 1);
-    assert.equal((await db.stockMovement.findFirstOrThrow({ where: { referenceNo: stockTake.auditCode } })).notes, notes);
+    assert.equal((await db.stockMovement.findFirstOrThrow({ where: { referenceNo: stockTake.auditCode } })).notes, null);
+    await request("/api/inventory/stock-take", { as: "manager", body: { ...withoutObservation, requestId: randomUUID() }, status: 409 });
 
     const outflow = (kind, amountMinor, externalReference) => ({
       action: "OUTFLOW", kind, amountMinor, externalReference, note: "Release test", requestId: randomUUID(), dayId: day.id, workerId: worker.id,
@@ -366,20 +371,82 @@ async function release(t) {
     } });
     const blockedClose = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "Test exception" };
     const blocked = await request("/api/operations", { as: "manager", body: blockedClose, status: 409 });
-    assert.match(blocked.error, /Reconcile field stock/);
-    // Simulate the Phase 3 handback so existing closing and cash assertions can still run.
-    await db.$transaction([
-      db.fieldStockBalance.updateMany({ where: { dayId: day.id, workerId: worker.id, productId: thirteen.id }, data: { emptyQty: 0 } }),
-      db.gasProduct.update({ where: { id: thirteen.id }, data: { emptyQty: { increment: 1 }, stockVersion: { increment: 1 } } }),
-    ]);
+    assert.match(blocked.error, /final field stock handback/);
+    await issueStock(day.id, worker.id, [{ productId: six.id, quantity: 2 }]);
+    await issueStock(day.id, other.id, [{ productId: thirteen.id, quantity: 1 }]);
+    const returns = "/api/operations/field-stock/returns";
+    const beforeReturn = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
+    const beforeShells = await db.gasProduct.findUniqueOrThrow({ where: { id: thirteen.id } });
+    const handback = { requestId: randomUUID(), dayId: day.id, workerId: worker.id, note: "", items: [
+      { productId: six.id, expectedFull: 2, expectedEmpty: 0, countedFull: 1, countedEmpty: 0 },
+      { productId: thirteen.id, expectedFull: 0, expectedEmpty: 1, countedFull: 0, countedEmpty: 1 },
+    ] };
+    const managerPage = await request("/operations", { as: "manager", raw: true });
+    assert.match(await managerPage.text(), /Receive stock from/);
+    for (const as of ["owner", "worker"]) await request(returns, { as, body: handback, status: 403 });
+    await request(returns, { as: "manager", body: { ...handback, items: handback.items.slice(1) }, status: 409 });
+    await request(returns, { as: "manager", body: {
+      ...handback, items: [{ ...handback.items[0], expectedFull: 1 }, handback.items[1]],
+    }, status: 409 });
+    await request(returns, { as: "manager", body: handback, status: 400 });
+    handback.note = "One full cylinder missing from handback.";
+    const accepted = await request(returns, { as: "manager", body: handback, status: 201 });
+    assert.equal(accepted.hasVariance, true);
+    assert.deepEqual(await request(returns, { as: "manager", body: handback }), accepted);
+    await request(returns, { as: "manager", body: { ...handback, note: "Changed form" }, status: 409 });
+    await request(returns, { as: "manager", body: { ...handback, requestId: randomUUID() }, status: 409 });
+    assert.equal((await fieldBalance(day.id, worker.id, six.id)).fullQty, 0);
+    assert.equal((await fieldBalance(day.id, worker.id, thirteen.id)).emptyQty, 0);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).fullQty, beforeReturn.fullQty + 1);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: thirteen.id } })).emptyQty, beforeShells.emptyQty + 1);
+    assert.equal(await db.stockMovement.count({ where: { referenceNo: accepted.referenceNo, type: "FIELD_RETURN" } }), 2);
+    await issueStock(day.id, worker.id, [{ productId: six.id, quantity: 1 }], 409);
+    const afterHandback = await request("/api/sales/checkout", { as: "worker", status: 409,
+      body: checkout([{ ...line(six, "OUTRIGHT_PURCHASE"), expectedUnitPrice: 2900 }], { method: "CASH", receivedMinor: 290000 }),
+    });
+    assert.match(afterHandback.error, /final stock handback/);
+    const pos = await request("/pos", { as: "worker", raw: true });
+    assert.match(await pos.text(), /Final handback recorded/);
+    await request("/api/operations", { as: "manager", body: blockedClose, status: 409 });
+    const matched = await request(returns, { as: "manager", status: 201, body: {
+      requestId: randomUUID(), dayId: day.id, workerId: other.id, note: "", items: [
+        { productId: thirteen.id, expectedFull: 1, expectedEmpty: 0, countedFull: 1, countedEmpty: 0 },
+      ],
+    } });
+    assert.equal(matched.hasVariance, false);
     const close = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "" };
     await request("/api/operations", { as: "worker", body: close, status: 403 });
     await request("/api/operations", { as: "owner", body: close, status: 403 });
     await request("/api/operations", { as: "manager", body: close, status: 409 });
     close.exceptionNote = "Recorded test variance and outstanding deposit review.";
     await request("/api/operations", { as: "manager", body: close, status: 201 });
-    const closed = await db.businessDay.findUniqueOrThrow({ where: { id: day.id }, include: { cashVariances: true } });
+    const closed = await db.businessDay.findUniqueOrThrow({ where: { id: day.id }, include: { cashVariances: true, opening: { include: { items: true } }, closing: { include: { items: true } } } });
     assert.equal(closed.activeYard, null);
+    const movements = await db.stockMovement.groupBy({
+      where: { businessDayId: day.id }, by: ["productId"], _sum: { fullDelta: true, emptyDelta: true },
+    });
+    for (const count of closed.closing.items) {
+      const opening = closed.opening.items.find(item => item.productId === count.productId);
+      const movement = movements.find(item => item.productId === count.productId);
+      const yard = await db.gasProduct.findUniqueOrThrow({ where: { id: count.productId } });
+      assert.equal(opening.expectedFull + (movement?._sum.fullDelta ?? 0), yard.fullQty);
+      assert.equal(opening.expectedEmpty + (movement?._sum.emptyDelta ?? 0), yard.emptyQty);
+      assert.deepEqual([count.expectedFull, count.expectedEmpty], [yard.fullQty, yard.emptyQty]);
+      assert.deepEqual([count.countedFull, count.countedEmpty], [yard.fullQty, yard.emptyQty]);
+    }
+    const sixAtClose = closed.closing.items.find(row => row.productId === six.id);
+    const thirteenAtClose = closed.closing.items.find(row => row.productId === thirteen.id);
+    assert.deepEqual([sixAtClose.countedFull, sixAtClose.countedEmpty], [3, 3]);
+    assert.deepEqual([thirteenAtClose.countedFull, thirteenAtClose.countedEmpty], [8, 2]);
+    assert.deepEqual(await request(returns, { as: "manager", body: handback }), accepted);
+    const closingReport = await request(`/operations/${day.id}`, { as: "owner", raw: true });
+    assert.match(await closingReport.text(), /Field stock handbacks[\s\S]*?Awaiting owner review/);
+    const reviewBody = { requestId: handback.requestId, note: "Confirmed shortage with manager." };
+    await request(returns, { as: "manager", method: "PATCH", body: reviewBody, status: 403 });
+    await request(returns, { as: "owner", method: "PATCH", body: reviewBody });
+    await request(returns, { as: "owner", method: "PATCH", body: reviewBody });
+    assert.equal((await db.fieldStockReturn.findUniqueOrThrow({ where: { requestId: handback.requestId } })).reviewedById, owner.id);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).fullQty, beforeReturn.fullQty + 1);
     assert.equal(closed.closeSnapshot.cash.find(row => row.workerId === worker.id).expectedMinor, 410000);
     const issue = closed.cashVariances.find(row => row.workerId === worker.id);
     assert.equal(issue.varianceMinor, -500);
@@ -409,6 +476,17 @@ async function release(t) {
     const xlsxStructure = sheet(workbook, "xl/workbook.xml").toString();
     assert.match(xlsxStructure, /name="_xlnm.Print_Area" localSheetId="0"/);
     assert.match(xlsxStructure, /name="_xlnm.Print_Titles" localSheetId="1"/);
+    assert.match(html, /Yard stock balances/);
+    const yardSheetId = xlsxStructure.match(/<sheet name="Yard stock balances" sheetId="(\d+)"/)?.[1];
+    assert.ok(yardSheetId);
+    const stockSheet = sheet(workbook, `xl/worksheets/sheet${yardSheetId}.xml`).toString();
+    for (const [size, expected] of [[6, [3, 3]], [13, [8, 2]]]) {
+      const row = [...stockSheet.matchAll(/<row [^>]*>(.*?)<\/row>/gs)]
+        .find(([, content]) => content.includes(`Release Gas ${size} kg</t>`));
+      assert.ok(row, `Expected yard stock row for ${size} kg`);
+      const closingValues = [...row[1].matchAll(/<c r="[FG]\d+"[^>]*><v>(\d+)<\/v><\/c>/g)].map(match => Number(match[1]));
+      assert.deepEqual(closingValues, expected);
+    }
     assert.deepEqual(sheet(workbook, "xl/media/huhi-emblem.png"), await readFile("public/brand/huhi-emblem.png"));
     const manifest = await request("/manifest.webmanifest");
     assert.equal(manifest.display, "standalone");
@@ -458,6 +536,10 @@ async function release(t) {
     assert.equal(checkoutResult.status, 409);
     assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 1);
     assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1);
+    const unconfirmedZero = await request("/api/operations", { as: "manager", status: 409, body: {
+      ...await countInput(false), action: "CLOSE", dayId: nextDay.id, exceptionNote: "No cylinders in the field.",
+    } });
+    assert.match(unconfirmedZero.error, /final field stock handback/);
   });
 
   await t.test("tamper-resistant staff delegation and one-use password recovery", async () => {
@@ -535,6 +617,127 @@ async function release(t) {
         card.includes(`>${name}<`) && card.includes(">50 kg cylinder<")
       ), `Worker catalogue includes ${name} 50 kg.`);
     }
+  });
+
+  await t.test("Manager sells yard stock, requests owner approval and reads Worker sales", async () => {
+    const { brand } = await request("/api/brands", { as: "owner", status: 201, body: {
+      name: "Yard counter test",
+      products: [
+        { sizeKg: 6, refillPrice: 1000, outrightPrice: 2800, fullQty: 3, emptyQty: 0 },
+        { sizeKg: 13, refillPrice: 2000, outrightPrice: 4000, fullQty: 1, emptyQty: 0 },
+      ],
+    } });
+    const yard = brand.products.find(row => row.sizeKg === 6);
+    const ownerSku = brand.products.find(row => row.sizeKg === 13);
+    await issueStock(nextDay.id, worker.id, [{ productId: yard.id, quantity: 1 }]);
+    const managerPos = await request("/pos", { as: "manager", raw: true });
+    assert.match(await managerPos.text(), /New yard sale/);
+    const items = [line(yard, "REFILL_SWAP")];
+    const requestBody = { submissionId: randomUUID(), clientId: client.id, items, reason: "Yard customer discount" };
+    const { id: settingsId, ...settings } = await db.businessSettings.findFirstOrThrow();
+    assert.equal(settingsId, 1);
+    const { settings: raisedMinimum } = await request("/api/settings", { as: "owner", method: "PUT", body: { ...settings, discountMinimumCylinders: 2 } });
+    await request("/api/discounts", { as: "manager", body: requestBody, status: 400 });
+    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumCylinders: null } });
+    await request("/api/discounts", { as: "manager", status: 403, body: { ...requestBody, ownerRateMinor: 1000 } });
+    const { quote } = await request("/api/discounts", { as: "manager", status: 201, body: requestBody });
+    assert.equal(quote.status, "PENDING");
+    const ownDiscounts = await request("/pos/discounts", { as: "manager", raw: true });
+    assert.match(await ownDiscounts.text(), new RegExp(quote.id));
+    const decision = `/api/discounts/${quote.id}/decision`;
+    const choice = { status: "APPROVED", version: quote.version, rateMinor: 1000, note: "" };
+    await request(decision, { as: "manager", body: choice, status: 403 });
+    const { quote: approved } = await request(decision, { as: "owner", body: choice });
+    const restored = await request(`/pos?discount=${quote.id}`, { as: "manager", raw: true });
+    assert.match(await restored.text(), /Owner discount/);
+    const purchase = {
+      ...checkout(items, { method: "CASH", receivedMinor: 94000 }, [{ productId: yard.id, quantity: 1 }]),
+      discount: { id: approved.id, version: approved.version },
+    };
+    const { sale } = await request("/api/sales/checkout", { as: "manager", body: purchase, status: 201 });
+    assert.deepEqual((await request("/api/sales/checkout", { as: "manager", body: purchase })).sale, sale);
+    const saved = await db.sale.findUniqueOrThrow({ where: { id: sale.id }, include: { payment: true } });
+    assert.equal(saved.businessDayId, nextDay.id);
+    assert.equal(saved.payment.amountMinor, 94000);
+    assert.equal(saved.fieldEmptyReturns, null);
+    const outright = [line(yard, "OUTRIGHT_PURCHASE")];
+    await request("/api/sales/checkout", { as: "manager", status: 201, body: checkout(outright, {
+      method: "MPESA_PAYBILL", receivedMinor: 280000, referenceCode: "YARDMANAGER1", source: "BUSINESS",
+    }) });
+    await request("/api/sales/checkout", { as: "manager", status: 409, body: checkout(outright, { method: "CASH", receivedMinor: 280000 }) });
+    const balance = await fieldBalance(nextDay.id, worker.id, yard.id);
+    assert.equal(balance.fullQty, 1);
+    const inventory = await db.gasProduct.findUniqueOrThrow({ where: { id: yard.id } });
+    assert.deepEqual([inventory.fullQty, inventory.emptyQty], [0, 1]);
+
+    const { sale: ownerSale } = await request("/api/sales/checkout", { as: "owner", status: 201, body:
+      checkout([line(ownerSku, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 400000 }),
+    });
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: ownerSku.id } })).fullQty, 0);
+    const mine = await request(`/sales?receipt=${sale.receiptNo}`, { as: "manager", raw: true });
+    const workers = await request(`/sales?period=today&receipt=${cashSale.receiptNo}`, { as: "manager", raw: true });
+    const ownerOnly = await request(`/sales?period=today&receipt=${ownerSale.receiptNo}`, { as: "manager", raw: true });
+    assert.match(await mine.text(), new RegExp(sale.receiptNo));
+    assert.match(await workers.text(), new RegExp(cashSale.id));
+    assert.doesNotMatch(await ownerOnly.text(), new RegExp(`/receipts/${ownerSale.id}`));
+    await request(`/receipts/${cashSale.id}`, { as: "manager", raw: true });
+    await request(`/receipts/${ownerSale.id}`, { as: "manager", status: 404, raw: true });
+    await request(`/receipts/${sale.id}`, { as: "worker", status: 404, raw: true });
+    const count = { action: "COUNT", requestId: randomUUID(), dayId: nextDay.id,
+      workerId: saved.workerId, expectedMinor: 94000, actualMinor: 94000, note: "" };
+    await request("/api/operations/cash", { as: "manager", status: 403, body: { ...count, workerId: worker.id } });
+    await request("/api/operations/cash", { as: "manager", status: 201, body: count });
+  });
+
+  await t.test("Manager feeds yard inventory while Owner retains adjustment controls", async () => {
+    const { brand } = await request("/api/brands", { as: "owner", status: 201, body: {
+      name: "Manager inventory test", products: [
+        { sizeKg: 6, refillPrice: 1000, outrightPrice: 2800, fullQty: 4, emptyQty: 3 },
+        { sizeKg: 13, refillPrice: 2000, outrightPrice: 4000, fullQty: 0, emptyQty: 0 },
+      ],
+    } });
+    const sku = brand.products.find(row => row.sizeKg === 6);
+    const path = "/api/inventory/restock";
+    const entry = (type, fullQuantity, emptyQuantity) => ({
+      requestId: randomUUID(), type, party: "Release stock supplier", externalReference: `MANAGER-STOCK-${type}`,
+      notes: "Release inventory entry", lines: [{ productId: sku.id, fullQuantity, emptyQuantity }],
+    });
+    const page = await request("/dashboard/purchases", { as: "manager", raw: true });
+    const form = await page.text();
+    assert.match(form, /Record an inventory entry/);
+    assert.doesNotMatch(form, /<option value="ADJUSTMENT"/);
+    const ownerPage = await request("/dashboard/purchases", { as: "owner", raw: true });
+    assert.match(await ownerPage.text(), /<option value="ADJUSTMENT"/);
+    await request("/dashboard/purchases", { as: "worker", status: 307, raw: true });
+    const purchase = entry("PURCHASE", 2, 0);
+    purchase.lines[0].unitCostMinor = 61000;
+    purchase.lines[0].costEstimated = false;
+    await request(path, { as: "worker", body: purchase, status: 403 });
+    const receipt = await request(path, { as: "manager", body: purchase, status: 201 });
+    assert.deepEqual(await request(path, { as: "manager", body: purchase }), receipt);
+    await request(path, { as: "owner", body: purchase, status: 409 });
+    const recorded = await db.inventoryEntry.findUniqueOrThrow({
+      where: { referenceNo: receipt.referenceNo }, include: { lines: true, recordedBy: true },
+    });
+    assert.equal(recorded.recordedBy.role, "MANAGER");
+    assert.equal(recorded.lines[0].unitCostMinor, 61000);
+    const movement = await db.stockMovement.findFirstOrThrow({ where: { referenceNo: receipt.referenceNo } });
+    assert.equal(movement.userId, recorded.recordedById);
+    assert.equal(movement.businessDayId, nextDay.id);
+    for (const [type, full, empty] of [["EXCHANGE", 2, 1], ["CUSTOMER_RETURN", 0, 1], ["SUPPLIER_RETURN", 1, 0], ["DAMAGED", 1, 1]]) {
+      await request(path, { as: "manager", body: entry(type, full, empty), status: 201 });
+    }
+    const adjusted = entry("ADJUSTMENT", 1, 0);
+    await request(path, { as: "manager", body: adjusted, status: 403 });
+    const now = await db.gasProduct.findUniqueOrThrow({ where: { id: sku.id } });
+    assert.deepEqual([now.fullQty, now.emptyQty, now.damagedFullQty, now.damagedEmptyQty], [6, 2, 1, 1]);
+    assert.equal(now.outrightCostMinor, sku.outrightCostMinor);
+    await request(path, { as: "owner", body: adjusted, status: 201 });
+    for (const [endpoint, method] of [["/api/brands", "POST"], ["/api/inventory/prices", "PUT"], ["/api/inventory/costs", "PUT"]]) {
+      await request(endpoint, { as: "manager", method, body: {}, status: 403 });
+    }
+    const history = await request("/dashboard/purchases", { as: "manager", raw: true });
+    assert.match(await history.text(), new RegExp(receipt.referenceNo));
   });
 
   await t.test("PostgreSQL migration replay preserves existing rows and settings", async () => {

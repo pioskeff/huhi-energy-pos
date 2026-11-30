@@ -46,6 +46,9 @@ export async function POST(request: Request) {
     const result = await writeTransaction(async tx => {
       const day = await activeBusinessDay(tx);
       if (day?.id !== dayId) throw new Error("DAY_NOT_OPEN");
+      if (await tx.fieldStockReturn.findUnique({ where: { dayId_workerId: { dayId, workerId } }, select: { requestId: true } })) {
+        throw new Error("FIELD_ALREADY_RETURNED");
+      }
       const worker = await tx.user.findFirst({
         where: { id: workerId, role: "WORKER", isActive: true }, select: { name: true },
       });
@@ -76,6 +79,7 @@ export async function POST(request: Request) {
     if (replay) return replay;
     const code = error instanceof Error ? error.message : "";
     if (code === "DAY_NOT_OPEN") return Response.json({ error: "This yard session is no longer open. Refresh Daily Operations." }, { status: 409 });
+    if (code === "FIELD_ALREADY_RETURNED") return Response.json({ error: "This worker already handed back stock for this session." }, { status: 409 });
     if (code === "WORKER_NOT_AVAILABLE") return Response.json({ error: "Select an active worker." }, { status: 409 });
     const message = stockIssue(error);
     if (message) return Response.json({ error: message }, { status: 409 });

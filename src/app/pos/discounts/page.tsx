@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DiscountRecord, discountRecordSelect } from "@/components/discount-record";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { WorkerHeader } from "@/components/worker-header";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -16,6 +17,7 @@ export default async function MyDiscountsPage({ searchParams }: { searchParams: 
   });
   return (
     <main className="shell">
+      {user.role === "MANAGER" && <WorkspaceHeader name={user.name} active="/pos/discounts" manager />}
       {user.role === "WORKER" && <WorkerHeader name={user.name} active="/pos/discounts" />}
       <div className="content cash-workspace">
       <div className="page-title-row"><h1 className="page-title">My discount requests</h1><Link className="secondary" href="/pos">Back to POS</Link></div>

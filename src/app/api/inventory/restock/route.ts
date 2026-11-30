@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireActiveOwner } from "@/lib/auth";
+import { requireInventoryOperator } from "@/lib/auth";
 import { db, writeTransaction } from "@/lib/db";
 import { MAX_MONEY_MINOR } from "@/lib/money";
 import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
@@ -24,11 +24,14 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
-  const owner = await requireActiveOwner();
-  if (!owner) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  const operator = await requireInventoryOperator();
+  if (!operator) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the inventory entry and quantities." }, { status: 400 });
   const { requestId, type, party, notes, externalReference, extraCostMinor, lines } = parsed.data;
+  if (type === "ADJUSTMENT" && operator.role !== "BOSS") {
+    return NextResponse.json({ error: "Only the owner can make direct stock adjustments. Record a physical count for review." }, { status: 403 });
+  }
   const acquisition = type === "PURCHASE" || type === "EXCHANGE";
   const validLines = lines.every(line => {
     if (!line.fullQuantity && !line.emptyQuantity) return false;
@@ -50,7 +53,7 @@ export async function POST(request: Request) {
   async function previousEntry() {
     const saved = await db.inventoryEntry.findUnique({ where: { requestId }, select: { requestHash: true, recordedById: true, referenceNo: true } });
     if (!saved) return null;
-    if (saved.requestHash !== requestHash || saved.recordedById !== owner?.id) {
+    if (saved.requestHash !== requestHash || saved.recordedById !== operator?.id) {
       return NextResponse.json({ error: "This submission was already used with different details." }, { status: 409 });
     }
     return NextResponse.json({ referenceNo: saved.referenceNo });
@@ -69,7 +72,7 @@ export async function POST(request: Request) {
       await tx.inventoryEntry.create({ data: {
         referenceNo: code, requestId, requestHash, type, party: party || null,
         externalReference: externalReference || null, sourceKey, notes: notes || null,
-        extraCostMinor, recordedById: owner.id,
+        extraCostMinor, recordedById: operator.id,
         lines: { create: lines.map(({ productId, fullQuantity, emptyQuantity, unitCostMinor, costEstimated }) => {
           const product = byId.get(productId)!;
           return {
@@ -82,7 +85,7 @@ export async function POST(request: Request) {
         }) },
       } });
       for (const line of lines) {
-        const base = { productId: line.productId, userId: owner.id, referenceNo: code, notes: notes || null };
+        const base = { productId: line.productId, userId: operator.id, referenceNo: code, notes: notes || null };
         if (type === "EXCHANGE") {
           await recordStockMovement(tx, { ...base, type: "SUPPLIER_REFILL", fullDelta: line.fullQuantity, emptyDelta: 0 });
           await recordStockMovement(tx, { ...base, type: "SUPPLIER_EMPTY_SENT", fullDelta: 0, emptyDelta: -line.emptyQuantity });

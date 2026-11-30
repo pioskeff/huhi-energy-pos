@@ -23,8 +23,8 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, checkoutLocked, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
-  accountId: string; checkoutLocked: boolean; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
+  accountId: string; checkoutLocked: boolean; handbackReference?: string; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
   discountMinimumCylinders: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
@@ -309,15 +309,15 @@ export function PosWorkspace({ accountId, checkoutLocked, fieldSale, products, p
 
   return <div className="pos-app">
     <div className="pos-center">
-      <div className="pos-heading"><div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
+      <div className="pos-heading"><div><h1 className="page-title">{fieldSale ? "Start a delivery" : "New yard sale"}</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><button className="secondary history-button" onClick={openHistory}><History size={17} /> {fieldSale ? "My deliveries" : "My sales"}</button></div></div>
 
       {fieldSale && <section className="checkout-recovery card" aria-label="Assigned field stock">
-        <div><strong>My field stock</strong><p className="subtle">Sell from the full cylinders issued to you. Collected shells stay with you until the manager receives them.</p></div>
+        <div><strong>My field stock</strong><p className="subtle">{handbackReference ? `Final handback recorded · ${handbackReference}. Field sales have ended for this session.` : "Sell from the full cylinders issued to you. Collected shells stay with you until the manager receives them."}</p></div>
         <button type="button" className="secondary" onClick={() => router.refresh()}>Refresh stock</button>
       </section>}
       {pendingId && <section className="checkout-recovery card" aria-label="Interrupted checkout">
         <strong>Interrupted checkout</strong>
-        <p role="status">{recoveryMessage || "Check for a receipt before recording this delivery again."}</p>
+        <p role="status">{recoveryMessage || "Check for a receipt before recording this sale again."}</p>
         <button className="secondary" disabled={!online || checking || paymentOpen} onClick={() => void checkSale()}>
           {checking ? "Checking…" : "Check sale status"}
         </button>
@@ -452,12 +452,12 @@ export function PosWorkspace({ accountId, checkoutLocked, fieldSale, products, p
           <p className="subtle">{receipt.receiptNo}</p>
           <div className="modal-actions">
             <Link className="secondary" href={"/receipts/" + receipt.id}>View receipt</Link>
-            <button className="primary" onClick={() => setReceipt(null)}>New delivery</button>
+            <button className="primary" onClick={() => setReceipt(null)}>{fieldSale ? "New delivery" : "New yard sale"}</button>
           </div>
         </section>
       </div>
     )}
 
-    {historyOpen && <div className="drawer-backdrop" onClick={() => setHistoryOpen(false)}><aside className="history-drawer" onClick={e => e.stopPropagation()}><div className="drawer-head"><div><div className="eyebrow">Your activity</div><h2>My deliveries</h2></div><button className="icon-button" onClick={() => setHistoryOpen(false)} aria-label="Close deliveries"><X /></button></div><form className="receipt-lookup" onSubmit={event => { event.preventDefault(); void loadHistory(receiptSearch); }}><label className="form-label">Receipt number<input value={receiptSearch} onChange={event => setReceiptSearch(event.target.value)} placeholder="Search past deliveries" /></label><button className="secondary" disabled={historyLoading}>Search</button></form>{historyError ? <p className="error" role="alert">{historyError}</p> : historyLoading ? <p className="subtle">Loading deliveries…</p> : history.length ? <div className="history-list">{history.map(sale => <article className="history-item" key={sale.receiptNo}><div className="history-item-top"><strong>{sale.client.name}</strong><span>{new Date(sale.createdAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" })}</span></div><p>{sale.items.map(item => `${item.product.brand.name} ${item.product.sizeKg} kg × ${item.quantity}`).join(" · ")}</p><div className="history-item-bottom"><Link className="table-link" href={"/receipts/" + sale.id}>{sale.receiptNo}</Link><strong>{kes(sale.totalAmount)}</strong></div></article>)}</div> : <div className="empty-history"><ReceiptText size={28} /><strong>No matching deliveries</strong><span>Your completed orders will appear here.</span></div>}</aside></div>}
+    {historyOpen && <div className="drawer-backdrop" onClick={() => setHistoryOpen(false)}><aside className="history-drawer" onClick={e => e.stopPropagation()}><div className="drawer-head"><div><div className="eyebrow">Your activity</div><h2>{fieldSale ? "My deliveries" : "My sales"}</h2></div><button className="icon-button" onClick={() => setHistoryOpen(false)} aria-label="Close deliveries"><X /></button></div><form className="receipt-lookup" onSubmit={event => { event.preventDefault(); void loadHistory(receiptSearch); }}><label className="form-label">Receipt number<input value={receiptSearch} onChange={event => setReceiptSearch(event.target.value)} placeholder="Search past deliveries" /></label><button className="secondary" disabled={historyLoading}>Search</button></form>{historyError ? <p className="error" role="alert">{historyError}</p> : historyLoading ? <p className="subtle">Loading deliveries…</p> : history.length ? <div className="history-list">{history.map(sale => <article className="history-item" key={sale.receiptNo}><div className="history-item-top"><strong>{sale.client.name}</strong><span>{new Date(sale.createdAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" })}</span></div><p>{sale.items.map(item => `${item.product.brand.name} ${item.product.sizeKg} kg × ${item.quantity}`).join(" · ")}</p><div className="history-item-bottom"><Link className="table-link" href={"/receipts/" + sale.id}>{sale.receiptNo}</Link><strong>{kes(sale.totalAmount)}</strong></div></article>)}</div> : <div className="empty-history"><ReceiptText size={28} /><strong>No matching deliveries</strong><span>Your completed sales will appear here.</span></div>}</aside></div>}
   </div>;
 }

@@ -60,6 +60,11 @@ export async function requireActiveOwner() {
   return requireRole("BOSS");
 }
 
+export async function requireInventoryOperator() {
+  const session = await getSession();
+  return session?.role === "BOSS" || session?.role === "MANAGER" ? session : null;
+}
+
 export function workspaceHome(role: Role) {
   if (role === "BOSS") return "/dashboard";
   return role === "MANAGER" ? "/operations" : "/pos/home";

@@ -15,7 +15,6 @@ const schema = orderSchema.extend({
 
 export async function POST(request: Request) {
   const user = await getActiveSession();
-  if (user?.role === "MANAGER") return NextResponse.json({ error: "Managers do not request sales discounts." }, { status: 403 });
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Select a customer, add products and enter a discount reason." }, { status: 400 });
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
   if (previous) return NextResponse.json({ quote: previous });
   try {
     const result = await writeTransaction(async tx => {
-      if (user.role === "WORKER") {
+      if (user.role !== "BOSS") {
         const { discountMinimumCylinders: minimum } = await tx.businessSettings.findUniqueOrThrow({
           where: { id: BUSINESS_SETTINGS_ID }, select: { discountMinimumCylinders: true },
         });

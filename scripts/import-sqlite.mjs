@@ -39,7 +39,7 @@ async function transfer(source, tx) {
   }
   const sourceTables = source.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
     .map(({ name }) => name).filter((name) => name !== migrationTable);
-  const newFieldTables = new Set(["FieldStockBalance", "FieldStockIssue"]);
+  const newFieldTables = new Set(["FieldStockBalance", "FieldStockIssue", "FieldStockReturn"]);
   const missing = [...tables.keys()].filter(name => !sourceTables.includes(name));
   if (missing.some(name => !newFieldTables.has(name)) || !sourceTables.every(name => tables.has(name))) {
     throw new Error("The SQLite and PostgreSQL table lists differ. Apply the PostgreSQL migrations and use a current HUHI snapshot.");

@@ -4,6 +4,8 @@ import { BossHeader } from "@/components/boss-header";
 import { CashVarianceReview } from "@/components/cash-variance-review";
 import { DayCashBreakdown, DayStockMovements } from "@/components/day-breakdown";
 import { DateFilter } from "@/components/date-filter";
+import { FieldStockReturnForm } from "@/components/field-stock-return-form";
+import { FieldStockReturns, fieldReturnSelect } from "@/components/field-stock-returns";
 import { FieldStockIssueForm } from "@/components/field-stock-issue-form";
 import { OperationsCashForm } from "@/components/operations-cash-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
@@ -60,11 +62,11 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, ...(canOversee ? {} : { sale: { workerId: user.id } }) } }),
   ]);
   const [cash, movements, staff] = active ? await Promise.all([
-    dayCashSummary(db, active, manager ? undefined : user.id),
+    dayCashSummary(db, active, user.id),
     dayMovements(db, active.id),
     owner ? db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [user],
   ]) : [[], [], []];
-  const [fieldBalances, fieldIssues, fieldWorkers] = active && canOversee ? await Promise.all([
+  const [fieldBalances, fieldIssues, fieldWorkers, fieldReturns] = active && canOversee ? await Promise.all([
     db.fieldStockBalance.findMany({
       where: { dayId: active.id },
       include: { worker: { select: { name: true } }, product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
@@ -77,8 +79,17 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     manager ? db.user.findMany({
       where: { role: "WORKER", isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" },
     }) : [],
-  ]) : [[], [], []];
-  const outstandingStock = fieldBalances.some(row => row.fullQty > 0 || row.emptyQty > 0);
+    db.fieldStockReturn.findMany({
+      where: { dayId: active.id }, select: { ...fieldReturnSelect, workerId: true }, orderBy: { createdAt: "desc" },
+    }),
+  ]) : [[], [], [], []];
+  const returnedWorkers = new Set(fieldReturns.map(record => record.workerId));
+  const awaitingReturn = fieldBalances.filter(row => !returnedWorkers.has(row.workerId));
+  const fieldWorkersAwaitingReturn = Map.groupBy(awaitingReturn, row => row.workerId);
+  const pendingPastReturns = owner ? await db.fieldStockReturn.findMany({
+    where: { hasVariance: true, reviewedAt: null, dayId: { not: active?.id } },
+    select: fieldReturnSelect, orderBy: { createdAt: "asc" }, take: 20,
+  }) : [];
   const visibleCash = canOversee ? cash : cash.filter(row => row.workerId === user.id);
   const cashiers = new Map(staff.map(row => [row.id, { id: row.id, name: row.name, expectedMinor: 0 }]));
   for (const row of visibleCash) cashiers.set(row.workerId, { id: row.workerId, name: row.name, expectedMinor: row.expectedMinor });
@@ -95,6 +106,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         {!active && today?.closedAt && <Link className="table-link" href={`/operations/${today.id}`}>Open today’s closing report</Link>}
         {!active && !today?.closedAt && <p className="subtle" role="status">{manager ? "Start Day to record the opening yard count and enable worker checkout." : "Waiting for the manager to open the day."}</p>}
         <nav className="payment-filters" aria-label="Open operations issues">
+          {manager && <Link href="/dashboard/purchases">Record inventory entry</Link>}
           {canOversee && <Link href="/stock-counts?view=pending">Stock counts awaiting review ({openStock})</Link>}
           {owner ? <Link href="/dashboard/payments?view=pending">Paybill awaiting review ({openPaybill})</Link> : <span>{manager ? "Paybill awaiting owner review" : "Your Paybill awaiting review"} ({openPaybill})</span>}
           <a href="#cash-discrepancies">Open cash issues ({issues.length})</a>
@@ -103,15 +115,27 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
       {active ? <>
         {canOversee && <section className="card cash-list">
           <h2>Field stock</h2>
-          {manager && <FieldStockIssueForm key={active.id} dayId={active.id} workers={fieldWorkers}
+          {manager && <FieldStockIssueForm key={active.id} dayId={active.id} workers={fieldWorkers.filter(worker => !returnedWorkers.has(worker.id))}
             products={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg`, available: product.fullQty - product.reservedQty }))} />}
-          {fieldBalances.length ? <div className="table-wrap"><table>
+          {awaitingReturn.length ? <div className="table-wrap"><table>
             <thead><tr><th>Worker</th><th>SKU</th><th>Issued full</th><th>Sold</th><th>Full in field</th><th>Empty in field</th></tr></thead>
-            <tbody>{fieldBalances.map(row => <tr key={`${row.workerId}:${row.productId}`}>
+            <tbody>{awaitingReturn.map(row => <tr key={`${row.workerId}:${row.productId}`}>
               <td>{row.worker.name}</td><td>{row.product.brand.name} {row.product.sizeKg} kg</td>
               <td>{row.issuedQty}</td><td>{row.issuedQty - row.fullQty}</td><td>{row.fullQty}</td><td>{row.emptyQty}</td>
             </tr>)}</tbody>
-          </table></div> : <p className="subtle">No field stock issued for this session.</p>}
+          </table></div> : <p className="subtle">No workers are awaiting field stock handback.</p>}
+          {manager && [...fieldWorkersAwaitingReturn].map(([workerId, rows]) => {
+            const productsExpected = new Set(rows.map(row => row.productId));
+            return <FieldStockReturnForm key={workerId} dayId={active.id} worker={{ id: workerId, name: rows[0].worker.name }}
+              expected={rows.map(row => ({
+                productId: row.productId, label: `${row.product.brand.name} ${row.product.sizeKg} kg`,
+                issued: row.issuedQty, expectedFull: row.fullQty, expectedEmpty: row.emptyQty,
+              }))}
+              extras={products.filter(product => !productsExpected.has(product.id)).map(product => ({
+                productId: product.id, label: `${product.brand.name} ${product.sizeKg} kg`,
+              }))} />;
+          })}
+          <FieldStockReturns records={fieldReturns} canReview={owner} />
           {fieldIssues.length > 0 && <details><summary>Recent stock issues</summary><ul>{fieldIssues.map(issue =>
             <li key={issue.referenceNo}>{issue.referenceNo} · {issue.worker.name} · {issue.manager.name} · {stamp(issue.createdAt)}</li>
           )}</ul></details>}
@@ -126,10 +150,14 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           <DayStockMovements rows={movements} />
         </section>
         <div className="cash-layout" id="closing-cash">
-          {!manager && <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />}
-          {manager && (outstandingStock ? <p className="subtle" role="status">Workers still hold full cylinders or empty shells. Reconcile field stock before closing.</p> : <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />)}
+          <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
+          {manager && (fieldWorkersAwaitingReturn.size ? <p className="subtle" role="status">Record a final field stock handback for every assigned worker before closing.</p> : <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />)}
         </div>
       </> : manager && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
+      {pendingPastReturns.length > 0 && <section className="card cash-list">
+        <h2>Field stock differences awaiting owner review</h2>
+        <FieldStockReturns records={pendingPastReturns} canReview />
+      </section>}
       <section id="cash-discrepancies" className="card cash-list">
         <h2>Unresolved cash discrepancies</h2>
         {issues.length ? issues.map(issue => (

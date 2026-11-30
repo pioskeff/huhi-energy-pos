@@ -6,6 +6,7 @@ import { PrintButton } from "@/components/print-button";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
+import { saleVisibility } from "@/lib/sale-history";
 import { saleNetMinor } from "@/lib/sale-totals";
 
 const snapshotSchema = z.object({
@@ -29,7 +30,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   if (!session) redirect("/login");
   const { id } = await params;
   const sale = await db.sale.findFirst({
-    where: { id, status: "COMPLETED", ...(session.role === "BOSS" ? {} : { workerId: session.id }) },
+    where: { id, status: "COMPLETED", ...saleVisibility(session) },
     include: { payment: true, client: true, items: { include: { product: { include: { brand: true } } } }, mpesaLog: { select: { mpesaReceiptNo: true } } },
   });
   if (!sale) notFound();
@@ -51,7 +52,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   return (
     <main className="receipt-page">
       <div className="receipt-tools">
-        <Link className="secondary" href={session.role === "BOSS" ? "/dashboard/payments" : "/pos"}>Back to workspace</Link>
+        <Link className="secondary" href={session.role === "BOSS" ? "/dashboard/payments" : session.role === "MANAGER" ? "/sales" : "/pos"}>Back to workspace</Link>
         <PrintButton />
       </div>
       <article className="card receipt-paper">

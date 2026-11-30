@@ -58,7 +58,6 @@ export async function POST(request: Request) {
   if (accountId && accountId !== session.id) {
     return NextResponse.json({ error: "The signed-in account changed. Reopen the POS under the original account." }, { status: 403 });
   }
-  if (session.role === "MANAGER") return NextResponse.json({ error: "Managers do not record sales." }, { status: 403 });
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the customer, order items, and payment details." }, { status: 400 });
   const { requestId, clientId, items, payment, discount, emptyReturns } = parsed.data;
@@ -95,6 +94,9 @@ export async function POST(request: Request) {
       const day = await activeBusinessDay(tx);
       const fieldDay = session.role === "WORKER" ? day : null;
       if (session.role === "WORKER" && !fieldDay) throw new Error("DAY_NOT_OPEN");
+      if (fieldDay && await tx.fieldStockReturn.findUnique({
+        where: { dayId_workerId: { dayId: fieldDay.id, workerId: session.id } }, select: { requestId: true },
+      })) throw new Error("FIELD_ALREADY_RETURNED");
       for (const [productId, quantity] of quantities) {
         if (fieldDay) {
           const stock = await tx.fieldStockBalance.updateMany({
@@ -206,6 +208,7 @@ export async function POST(request: Request) {
     if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
     if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
     if (message === "DAY_NOT_OPEN") return NextResponse.json({ error: "Waiting for the manager to open the day." }, { status: 409 });
+    if (message === "FIELD_ALREADY_RETURNED") return NextResponse.json({ error: "Your final stock handback is already recorded for this session." }, { status: 409 });
     if (message === "INSUFFICIENT_FIELD_STOCK") return NextResponse.json({ error: "This order exceeds your assigned field stock. Ask the manager for a top-up." }, { status: 409 });
     if (message === "INSUFFICIENT_STOCK") return NextResponse.json({ error: "There is not enough full stock to complete this order." }, { status: 409 });
     if (message === "EMPTY_RETURNS_INVALID") return NextResponse.json({ error: "Confirm the actual empty shells by brand and size. Their quantity cannot exceed the refills sold." }, { status: 400 });

@@ -7,12 +7,12 @@ import { entryLabels } from "@/lib/inventory-labels";
 import { createRequestId } from "@/lib/request-id";
 
 type EntryType = keyof typeof entryLabels;
-type Product = { id: string; label: string; refillCostMinor: number; outrightCostMinor: number; costEstimated: boolean };
+type Product = { id: string; label: string; fullQty: number; reservedQty: number; emptyQty: number; refillCostMinor: number; outrightCostMinor: number; costEstimated: boolean };
 type Line = { key: number; productId: string; full: string; empty: string; cost: string; estimated: boolean };
 
 const emptyLine = (key: number): Line => ({ key, productId: "", full: "0", empty: "0", cost: "", estimated: true });
 
-export function InventoryEntryForm({ products }: { products: Product[] }) {
+export function InventoryEntryForm({ products, canAdjust }: { products: Product[]; canAdjust: boolean }) {
   const router = useRouter();
   const [type, setType] = useState<EntryType>("PURCHASE");
   const [lines, setLines] = useState<Line[]>([emptyLine(0)]);
@@ -85,20 +85,22 @@ export function InventoryEntryForm({ products }: { products: Product[] }) {
           setType(event.target.value as EntryType);
           setLines([emptyLine(sequence.current++)]);
           setExtra("");
-        }}>{(Object.keys(entryLabels) as EntryType[]).map(key => <option key={key} value={key}>{entryLabels[key]}</option>)}</select></label>
+        }}>{(Object.keys(entryLabels) as EntryType[]).filter(key => canAdjust || key !== "ADJUSTMENT").map(key => <option key={key} value={key}>{entryLabels[key]}</option>)}</select></label>
         {(buying || returning) && <label className="form-label">{type === "CUSTOMER_RETURN" ? "Customer" : "Supplier"}<input name="party" maxLength={120} required /></label>}
         {(buying || returning) && <label className="form-label">{type === "CUSTOMER_RETURN" ? "Original sale or return reference" : "Supplier document reference"}<input name="externalReference" maxLength={80} required={returning} /></label>}
         {type === "ADJUSTMENT" && <p className="subtle">Use positive quantities to add stock and negative quantities to reduce it.</p>}
         {type === "EXCHANGE" && <p className="subtle">Enter received full cylinders and the actual empty shells sent, by SKU.</p>}
         {type === "DAMAGED" && <p className="subtle">These cylinders move out of usable stock and into quarantine.</p>}
-        {lines.map((line, index) => (
-          <div className="inventory-entry-line" key={line.key}>
+        {lines.map((line, index) => {
+          const selected = products.find(product => product.id === line.productId);
+          return <div className="inventory-entry-line" key={line.key}>
             <label className="form-label">SKU {index + 1}
               <select required value={line.productId} onChange={event => updateProduct(line.key, event.target.value)}>
                 <option value="">Choose brand and size</option>
                 {products.map(product => <option key={product.id} value={product.id} disabled={line.productId !== product.id && lines.some(row => row.productId === product.id)}>{product.label}</option>)}
               </select>
             </label>
+            {selected && <p className="subtle">In the yard: {selected.fullQty - selected.reservedQty} available full · {selected.emptyQty} empty</p>}
             <div className="inventory-fields">
               <label className="form-label">{type === "EXCHANGE" ? "Full received" : "Full quantity"}<input type="number" step={1} min={type === "ADJUSTMENT" ? -10000 : 0} max={10000} value={line.full} required onChange={event => update(line.key, { full: event.target.value })} /></label>
               {type !== "PURCHASE" && <label className="form-label">{type === "EXCHANGE" ? "Empty sent" : "Empty quantity"}<input type="number" step={1} min={type === "ADJUSTMENT" ? -10000 : 0} max={10000} value={line.empty} required onChange={event => update(line.key, { empty: event.target.value })} /></label>}
@@ -108,8 +110,8 @@ export function InventoryEntryForm({ products }: { products: Product[] }) {
               <label className="check-label"><input type="checkbox" checked={line.estimated} onChange={event => update(line.key, { estimated: event.target.checked })} />Sample cost</label>
             </>}
             {lines.length > 1 && <button type="button" className="link-button" onClick={() => setLines(current => current.filter(row => row.key !== line.key))}>Remove this line</button>}
-          </div>
-        ))}
+          </div>;
+        })}
         <button type="button" className="secondary" disabled={lines.length >= Math.min(50, products.length)} onClick={() => {
           const newLine = emptyLine(sequence.current++);
           setLines(current => [...current, newLine]);
