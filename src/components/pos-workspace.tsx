@@ -23,8 +23,8 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, checkoutLocked, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
-  accountId: string; checkoutLocked: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+export function PosWorkspace({ accountId, checkoutLocked, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
+  accountId: string; checkoutLocked: boolean; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
   discountMinimumCylinders: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
@@ -195,7 +195,7 @@ export function PosWorkspace({ accountId, checkoutLocked, products, paybill, can
     if (availableQty < 1 || unitPrice <= 0) return;
     const key = `${product.id}:${itemType}`;
     const currentQty = cart.filter(line => line.product.id === product.id).reduce((sum, line) => sum + line.quantity, 0);
-    if (currentQty >= availableQty) { setError(`Only ${availableQty} available full ${product.brand.name} ${product.sizeKg} kg cylinder(s) in stock.`); return; }
+    if (currentQty >= availableQty) { setError(`Only ${availableQty} ${fieldSale ? "assigned" : "available"} full ${product.brand.name} ${product.sizeKg} kg cylinder(s) in stock.`); return; }
     if (!(await withdrawDiscount())) return;
     setError("");
     setCart(current => {
@@ -210,9 +210,10 @@ export function PosWorkspace({ accountId, checkoutLocked, products, paybill, can
     const target = cart.find(line => line.key === key);
     if (delta > 0 && target) {
       const sameProductQty = cart.filter(line => line.product.id === target.product.id).reduce((sum, line) => sum + line.quantity, 0);
-      const availableQty = target.product.fullQty - target.product.reservedQty;
+      const source = products.find(product => product.id === target.product.id);
+      const availableQty = source ? source.fullQty - source.reservedQty : 0;
       if (sameProductQty >= availableQty) {
-        setError(`Only ${availableQty} available full ${target.product.brand.name} ${target.product.sizeKg} kg cylinder(s) in stock.`);
+        setError(`Only ${availableQty} ${fieldSale ? "assigned" : "available"} full ${target.product.brand.name} ${target.product.sizeKg} kg cylinder(s) in stock.`);
         return;
       }
     }
@@ -310,6 +311,10 @@ export function PosWorkspace({ accountId, checkoutLocked, products, paybill, can
     <div className="pos-center">
       <div className="pos-heading"><div><h1 className="page-title">Start a delivery</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><button className="secondary history-button" onClick={openHistory}><History size={17} /> My deliveries</button></div></div>
 
+      {fieldSale && <section className="checkout-recovery card" aria-label="Assigned field stock">
+        <div><strong>My field stock</strong><p className="subtle">Sell from the full cylinders issued to you. Collected shells stay with you until the manager receives them.</p></div>
+        <button type="button" className="secondary" onClick={() => router.refresh()}>Refresh stock</button>
+      </section>}
       {pendingId && <section className="checkout-recovery card" aria-label="Interrupted checkout">
         <strong>Interrupted checkout</strong>
         <p role="status">{recoveryMessage || "Check for a receipt before recording this delivery again."}</p>
@@ -356,11 +361,11 @@ export function PosWorkspace({ accountId, checkoutLocked, products, paybill, can
         const inCart = cart.filter(line => line.product.id === product.id).reduce((sum, line) => sum + line.quantity, 0);
         const availableQty = product.fullQty - product.reservedQty;
         return <article className={`product-card ${!availableQty ? "out-of-stock" : ""}`} key={product.id}>
-          <div className="product-top"><span className="product-brand-dot" style={{ background: product.brand.colorHex }} /><span>{product.brand.name}</span><span className={availableQty ? "stock-pill" : "stock-pill empty"}>{availableQty} available</span></div>
+          <div className="product-top"><span className="product-brand-dot" style={{ background: product.brand.colorHex }} /><span>{product.brand.name}</span><span className={availableQty ? "stock-pill" : "stock-pill empty"}>{availableQty} {fieldSale ? "assigned" : "available"}</span></div>
           <div className="product-name">{product.sizeKg} kg cylinder</div>
           <div className="product-type"><button className={saleType === "REFILL_SWAP" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "REFILL_SWAP" }))}>Refill</button><button className={saleType === "OUTRIGHT_PURCHASE" ? "selected" : ""} onClick={() => setSaleTypes(current => ({ ...current, [product.id]: "OUTRIGHT_PURCHASE" }))}>Outright</button></div>
           <div className="product-price">{out > 0 ? kes(out) : "Price not set"}</div><div className="product-price-note">{saleType === "REFILL_SWAP" ? "Swap empty shell" : "Cylinder + gas"}</div>
-          <div className="product-footer"><span className="empty-hint">{product.emptyQty} empty in yard</span><button className="add-product" disabled={!draftReady || !availableQty || out <= 0} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
+          <div className="product-footer"><span className="empty-hint">{product.emptyQty} {fieldSale ? "empty with you" : "empty in yard"}</span><button className="add-product" disabled={!draftReady || !availableQty || out <= 0} onClick={() => add(product, saleType)}>{inCart ? <><Plus size={16} /> Add another <b>{inCart}</b></> : <><Plus size={16} /> Add to order</>}</button></div>
         </article>;
       })}</div>
     </div>

@@ -29,6 +29,7 @@ export function DayCashBreakdown({ rows }: { rows: CashRow[] }) {
 }
 
 const movementLabels: Record<string, string> = {
+  FIELD_ISSUE: "Issued to field workers",
   SALE_REFILL: "Refill sales", SALE_OUTRIGHT: "Outright sales", SALE_EMPTY_RETURN: "Empty shells received",
   SUPPLIER_NEW_STOCK: "Supplier purchases", SUPPLIER_REFILL: "Supplier exchange received", SUPPLIER_EMPTY_SENT: "Empty shells sent to supplier",
   CUSTOMER_RETURN: "Customer returns", SUPPLIER_RETURN: "Supplier returns", DAMAGED: "Moved to quarantine",

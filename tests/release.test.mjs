@@ -144,7 +144,7 @@ async function release(t) {
   const owner = await db.user.findUniqueOrThrow({ where: { email: staff.owner.email } });
   const worker = await db.user.findUniqueOrThrow({ where: { email: staff.worker.email } });
   const other = await db.user.findUniqueOrThrow({ where: { email: staff.other.email } });
-  let six, thirteen, client, day, cashSale, paybillSale, depositId;
+  let six, thirteen, client, day, nextDay, cashSale, paybillSale, depositId;
   const countInput = async variation => ({
     requestId: randomUUID(), notes: variation ? "Release test variance" : "",
     items: (await db.gasProduct.findMany({ where: { brand: { isActive: true } } })).map(p => ({
@@ -154,6 +154,11 @@ async function release(t) {
   });
   const line = (sku, itemType, quantity = 1) => ({
     productId: sku.id, itemType, quantity, expectedUnitPrice: itemType === "REFILL_SWAP" ? sku.refillPrice : sku.outrightPrice,
+  });
+  const issueStock = (dayId, workerId, items, status = 201) =>
+    request("/api/operations/field-stock", { as: "manager", body: { requestId: randomUUID(), dayId, workerId, items }, status });
+  const fieldBalance = (dayId, workerId, productId) => db.fieldStockBalance.findUniqueOrThrow({
+    where: { dayId_workerId_productId: { dayId, workerId, productId } },
   });
   const checkout = (lines, payment, emptyReturns = []) => ({ requestId: randomUUID(), clientId: client.id, items: lines, payment, emptyReturns });
 
@@ -197,6 +202,32 @@ async function release(t) {
     day = await request("/api/operations", { as: "manager", body: opening, status: 201 });
     assert.deepEqual(await request("/api/operations", { as: "manager", body: opening }), day);
     await request("/api/operations", { as: "manager", body: { ...opening, requestId: randomUUID() }, status: 409 });
+  });
+
+  await t.test("manager issues and tops up field stock with ownership and retry protection", async () => {
+    const issue = { requestId: randomUUID(), dayId: day.id, workerId: worker.id, items: [
+      { productId: six.id, quantity: 2 }, { productId: thirteen.id, quantity: 2 },
+    ] };
+    for (const as of ["owner", "worker"]) {
+      await request("/api/operations/field-stock", { as, body: issue, status: 403 });
+    }
+    await issueStock(day.id, worker.id, [{ productId: six.id, quantity: 1 }, { productId: thirteen.id, quantity: 9 }], 409);
+    assert.equal(await db.fieldStockIssue.count(), 0);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).fullQty, 8);
+    const result = await request("/api/operations/field-stock", { as: "manager", body: issue, status: 201 });
+    assert.deepEqual(await request("/api/operations/field-stock", { as: "manager", body: issue }), result);
+    await request("/api/operations/field-stock", { as: "manager", body: { ...issue, workerId: other.id }, status: 409 });
+    await issueStock(day.id, worker.id, [{ productId: six.id, quantity: 1 }]);
+    const balance = await fieldBalance(day.id, worker.id, six.id);
+    assert.deepEqual([balance.issuedQty, balance.fullQty, balance.emptyQty], [3, 3, 0]);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).fullQty, 5);
+    const html = (await (await request("/pos", { as: "worker", raw: true })).text()).replaceAll("<!-- -->", "");
+    assert.match(html, /3 assigned/);
+    const sale = checkout([line(six, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 280000 });
+    const blocked = await request("/api/sales/checkout", { as: "other", body: sale, status: 409 });
+    assert.match(blocked.error, /assigned field stock/);
+    const oversized = checkout([line(six, "OUTRIGHT_PURCHASE", 4)], { method: "CASH", receivedMinor: 1120000 });
+    await request("/api/sales/checkout", { as: "worker", body: oversized, status: 409 });
   });
 
   await t.test("mixed-weight discount, cash tender, ownership, replay and recorded costs", async () => {
@@ -252,13 +283,16 @@ async function release(t) {
     assert.equal(saved.payment.changeMinor, 25000);
     assert.equal(saved.items.find(item => item.productId === six.id).unitCostMinor, 70000);
     assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } })).emptyQty, 2);
-    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: thirteen.id } })).emptyQty, 3);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: thirteen.id } })).emptyQty, 2);
+    assert.deepEqual(saved.fieldEmptyReturns, [{ productId: thirteen.id, quantity: 1 }]);
+    assert.equal((await fieldBalance(day.id, worker.id, thirteen.id)).emptyQty, 1);
+    assert.equal((await fieldBalance(day.id, worker.id, six.id)).fullQty, 1);
     for (let copies = 0; copies < 2; copies++) {
       const receipt = await request(`/receipts/${cashSale.id}`, { as: "worker", raw: true });
       assert.match(await receipt.text(), /huhi-emblem\.png/);
     }
     assert.equal(await db.sale.count(), 1);
-    assert.equal(await db.stockMovement.count({ where: { referenceNo: cashSale.receiptNo } }), 3);
+    assert.equal(await db.stockMovement.count({ where: { referenceNo: cashSale.receiptNo } }), 0);
   });
 
   await t.test("both Paybill confirmations and partial deposits share reference protection", async () => {
@@ -330,6 +364,14 @@ async function release(t) {
     await request("/api/operations/cash", { as: "worker", status: 201, body: {
       action: "COUNT", requestId: randomUUID(), dayId: day.id, workerId: worker.id, expectedMinor: 410000, actualMinor: 409500, note: "Test shortage",
     } });
+    const blockedClose = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "Test exception" };
+    const blocked = await request("/api/operations", { as: "manager", body: blockedClose, status: 409 });
+    assert.match(blocked.error, /Reconcile field stock/);
+    // Simulate the Phase 3 handback so existing closing and cash assertions can still run.
+    await db.$transaction([
+      db.fieldStockBalance.updateMany({ where: { dayId: day.id, workerId: worker.id, productId: thirteen.id }, data: { emptyQty: 0 } }),
+      db.gasProduct.update({ where: { id: thirteen.id }, data: { emptyQty: { increment: 1 }, stockVersion: { increment: 1 } } }),
+    ]);
     const close = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "" };
     await request("/api/operations", { as: "worker", body: close, status: 403 });
     await request("/api/operations", { as: "owner", body: close, status: 403 });
@@ -387,7 +429,7 @@ async function release(t) {
     // Move the closed fixture to the prior Nairobi business date to exercise the next session.
     const previousDate = new Date(Date.now() + 10_800_000 - 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
     await db.businessDay.update({ where: { id: day.id }, data: { dayKey: previousDate } });
-    await request("/api/operations", { as: "manager", body: { ...await countInput(false), action: "OPEN" }, status: 201 });
+    nextDay = await request("/api/operations", { as: "manager", body: { ...await countInput(false), action: "OPEN" }, status: 201 });
     const { brand } = await request("/api/brands", { as: "owner", status: 201, body: {
       name: "Release concurrency", products: [
         { sizeKg: 6, refillPrice: 500, outrightPrice: 1000, fullQty: 1, emptyQty: 0 },
@@ -395,13 +437,15 @@ async function release(t) {
       ],
     } });
     const last = brand.products.find(p => p.sizeKg === 6);
-    const contenders = await Promise.all(["worker", "other"].map(as => request("/api/sales/checkout", {
+    await issueStock(nextDay.id, worker.id, [{ productId: last.id, quantity: 1 }]);
+    const contenders = await Promise.all(["worker", "worker"].map(as => request("/api/sales/checkout", {
       as, body: checkout([line(last, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 100000 }), status: null, raw: true,
     })));
     assert.deepEqual(contenders.map(response => response.status).sort(), [201, 409]);
     assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 0);
     assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1);
-    assert.equal(await db.stockMovement.count({ where: { productId: last.id, type: "SALE_OUTRIGHT" } }), 1);
+    assert.equal(await db.stockMovement.count({ where: { productId: last.id, type: "FIELD_ISSUE" } }), 1);
+    assert.equal((await fieldBalance(nextDay.id, worker.id, last.id)).fullQty, 0);
     const [purchase, checkoutResult] = await Promise.all([
       request("/api/inventory/restock", { as: "owner", status: 201, body: {
         requestId: randomUUID(), type: "PURCHASE", party: "Release supplier", notes: "", externalReference: "RELEASE-RACE",
@@ -411,10 +455,9 @@ async function release(t) {
         body: checkout([line(last, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 100000 }) }),
     ]);
     assert.ok(purchase.referenceNo);
-    assert.ok([201, 409].includes(checkoutResult.status), `Concurrent restock checkout returned ${checkoutResult.status}`);
-    const secondSale = Number(checkoutResult.status === 201);
-    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 1 - secondSale);
-    assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1 + secondSale);
+    assert.equal(checkoutResult.status, 409);
+    assert.equal((await db.gasProduct.findUniqueOrThrow({ where: { id: last.id } })).fullQty, 1);
+    assert.equal(await db.saleItem.count({ where: { productId: last.id } }), 1);
   });
 
   await t.test("tamper-resistant staff delegation and one-use password recovery", async () => {
@@ -472,10 +515,12 @@ async function release(t) {
         body: { productId: large.id, refillPrice: 8000, outrightPrice: 15000 },
       });
       assert.equal(product.refillCostMinor, 560000);
+      await issueStock(nextDay.id, worker.id, [{ productId: large.id, quantity: 1 }]);
       const shells = itemType === "REFILL_SWAP" ? [{ productId: large.id, quantity: 1 }] : [];
       const { sale } = await request("/api/sales/checkout", { as: "worker", body: checkout([line(product, itemType)], payment, shells), status: 201 });
       const current = await db.gasProduct.findUniqueOrThrow({ where: { id: large.id } });
-      assert.deepEqual([current.fullQty, current.emptyQty], [1, shells.length]);
+      assert.deepEqual([current.fullQty, current.emptyQty], [1, 0]);
+      assert.equal((await fieldBalance(nextDay.id, worker.id, large.id)).emptyQty, shells.length);
       const receipt = await request(`/receipts/${sale.id}`, { as: "worker", raw: true });
       const receiptHtml = (await receipt.text()).replaceAll("<!-- -->", "");
       assert.ok(receiptHtml.includes(`${name} 50 kg`), "Receipt shows the sold brand and cylinder size.");

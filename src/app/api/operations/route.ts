@@ -68,6 +68,10 @@ export async function POST(request: Request) {
       });
       if (!claim.count) throw new Error("DAY_CLOSED");
       const day = await tx.businessDay.findUniqueOrThrow({ where: { id: input.dayId }, select: { id: true, openingCash: true } });
+      const outstanding = await tx.fieldStockBalance.findFirst({
+        where: { dayId: day.id, OR: [{ fullQty: { gt: 0 } }, { emptyQty: { gt: 0 } }] }, select: { dayId: true },
+      });
+      if (outstanding) throw new Error("FIELD_STOCK_OUTSTANDING");
       const count = await savePhysicalCount(tx, input, actor.id);
       const allCash = await dayCashSummary(tx, day);
       const cash = allCash.map(({ requiresCount, ...row }) => ({
@@ -111,6 +115,7 @@ export async function POST(request: Request) {
     if (code === "DAY_EXISTS" || (input.action === "OPEN" && await db.businessDay.findFirst({
       where: { OR: [{ activeYard: MAIN_YARD }, { dayKey: nairobiDateCode() }] }, select: { id: true },
     }))) return NextResponse.json({ error: "A yard session is already open or this Nairobi business date has already closed." }, { status: 409 });
+    if (code === "FIELD_STOCK_OUTSTANDING") return NextResponse.json({ error: "Workers still hold full cylinders or empty shells. Reconcile field stock before closing." }, { status: 409 });
     if (code === "DAY_CLOSED") return NextResponse.json({ error: "This day is already closed. Reload the operations page." }, { status: 409 });
     if (code === "EXCEPTION_NOTE") return NextResponse.json({ error: "To close with discrepancies, missing cash counts, or pending payment checks, explain the closing exception." }, { status: 409 });
     if (code === "CASH_LIMIT") return NextResponse.json({ error: "A cash balance exceeds the supported amount for closing." }, { status: 409 });

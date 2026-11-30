@@ -65,6 +65,7 @@ enum MovementType {
   DAMAGED
   AUTHORIZED_ADJUSTMENT
   OPENING_STOCK
+  FIELD_ISSUE
 }
 
 enum InventoryEntryType {
@@ -84,6 +85,9 @@ enum StockTakeStatus {
 }
 
 model User {
+  fieldStock          FieldStockBalance[]
+  fieldStockReceived  FieldStockIssue[] @relation("FieldStockWorker")
+  fieldStockIssued    FieldStockIssue[] @relation("FieldStockManager")
   id           String          @id @default(cuid())
   name         String
   phone        String          @unique
@@ -186,6 +190,7 @@ model GasBrand {
 }
 
 model GasProduct {
+  fieldStock FieldStockBalance[]
   id            String          @id @default(cuid())
   brandId       String
   brand         GasBrand        @relation(fields: [brandId], references: [id])
@@ -225,6 +230,7 @@ model Client {
 }
 
 model Sale {
+  fieldEmptyReturns Json?
   id            String        @id @default(cuid())
   receiptNo     String        @unique
   clientId      String
@@ -431,6 +437,8 @@ model StockTake {
 }
 
 model BusinessDay {
+  fieldStock  FieldStockBalance[]
+  fieldIssues FieldStockIssue[]
   id            String   @id @default(cuid())
   referenceNo   String   @unique
   dayKey        String   @unique
@@ -458,6 +466,36 @@ model BusinessDay {
   cashCounts    DayCashCount[]
   cashVariances CashVariance[]
   cashOutflows  CashOutflow[]
+}
+
+model FieldStockBalance {
+  dayId      String
+  day        BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  workerId   String
+  worker     User        @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  productId  String
+  product    GasProduct  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  issuedQty  Int         @default(0)
+  fullQty    Int         @default(0)
+  emptyQty   Int         @default(0)
+
+  @@id([dayId, workerId, productId])
+}
+
+model FieldStockIssue {
+  requestId   String      @id
+  requestHash String
+  referenceNo String      @unique
+  dayId       String
+  day         BusinessDay @relation(fields: [dayId], references: [id], onDelete: Restrict)
+  workerId    String
+  worker      User        @relation("FieldStockWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  managerId   String
+  manager     User        @relation("FieldStockManager", fields: [managerId], references: [id], onDelete: Restrict)
+  items       Json
+  createdAt   DateTime    @default(now())
+
+  @@index([dayId, createdAt])
 }
 
 model DayCashCount {

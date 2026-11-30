@@ -39,7 +39,9 @@ async function transfer(source, tx) {
   }
   const sourceTables = source.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
     .map(({ name }) => name).filter((name) => name !== migrationTable);
-  if (tables.size !== sourceTables.length || !sourceTables.every((name) => tables.has(name))) {
+  const newFieldTables = new Set(["FieldStockBalance", "FieldStockIssue"]);
+  const missing = [...tables.keys()].filter(name => !sourceTables.includes(name));
+  if (missing.some(name => !newFieldTables.has(name)) || !sourceTables.every(name => tables.has(name))) {
     throw new Error("The SQLite and PostgreSQL table lists differ. Apply the PostgreSQL migrations and use a current HUHI snapshot.");
   }
   const dependencies = await tx.$queryRaw`
@@ -65,6 +67,10 @@ async function transfer(source, tx) {
   await tx.$executeRaw`DELETE FROM "BusinessSettings"`;
 
   const verified = {};
+  for (const name of missing) {
+    verified[name] = 0;
+    tables.delete(name);
+  }
   while (tables.size) {
     const name = [...tables.keys()].find((table) =>
       !dependencies.some(({ child, parent }) => child === table && tables.has(parent)));
@@ -72,8 +78,10 @@ async function transfer(source, tx) {
     const table = identifier(name);
     const sourceColumns = source.prepare(`PRAGMA table_info(${table})`).all();
     const targetColumns = tables.get(name);
-    if (sourceColumns.length !== targetColumns.length ||
-        !sourceColumns.every(({ name: column }) => targetColumns.includes(column))) {
+    const comparableColumns = name === "Sale" && !sourceColumns.some(column => column.name === "fieldEmptyReturns")
+      ? targetColumns.filter(column => column !== "fieldEmptyReturns") : targetColumns;
+    if (sourceColumns.length !== comparableColumns.length ||
+        !sourceColumns.every(({ name: column }) => comparableColumns.includes(column))) {
       throw new Error(`Column mismatch for ${name}`);
     }
     const { total } = source.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get();

@@ -96,6 +96,12 @@ Keep historical money fields in whole KES. Define explicit integer minor-unit fi
 - **Forgot password?** sends a reset link to the registered email. Owners can email workers a link from **Settings → Staff password recovery** and grant named workers this one permission. Permission changes and assisted requests are recorded. Links expire after 30 minutes, are single use, and successful resets revoke prior sessions.
 - To enable delivery, set `APP_URL` to the public HTTPS app origin and set `RESEND_API_KEY` and `RESET_MAIL_FROM` using a verified Resend sender. Keep the API key on the server. Leave demo sign-in disabled outside local development.
 
+### Manager Phase 2 field stock
+
+- Start the yard session, then use **Daily operations → Field stock** to issue full cylinders to an active Worker by SKU. Use the same form for top-ups and retain the issue reference for audit.
+- Worker checkout uses the worker's assigned full cylinders for the open session. Collected empty shells accrue to the worker by SKU. Owners still record counter sales against yard stock.
+- End Day blocks while workers hold stock. Field handback and variance resolution are Phase 3. Keep Phase 2 on the development branch until that workflow is available for live use.
+
 ## Security and domain notes
 
 - Existing sale totals and catalogue prices use whole KES. New payments and deposits store integer cents. A deposit affects worker cash only.

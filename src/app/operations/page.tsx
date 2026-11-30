@@ -4,6 +4,7 @@ import { BossHeader } from "@/components/boss-header";
 import { CashVarianceReview } from "@/components/cash-variance-review";
 import { DayCashBreakdown, DayStockMovements } from "@/components/day-breakdown";
 import { DateFilter } from "@/components/date-filter";
+import { FieldStockIssueForm } from "@/components/field-stock-issue-form";
 import { OperationsCashForm } from "@/components/operations-cash-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { StockCountForm } from "@/components/stock-count-form";
@@ -39,7 +40,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     db.businessDay.findUnique({ where: { dayKey: nairobiDateCode() }, select: { id: true, closedAt: true } }),
     db.gasProduct.findMany({
       where: { brand: { isActive: true } },
-      select: { id: true, sizeKg: true, fullQty: true, emptyQty: true, stockVersion: true, brand: { select: { name: true } } },
+      select: { id: true, sizeKg: true, fullQty: true, reservedQty: true, emptyQty: true, stockVersion: true, brand: { select: { name: true } } },
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.businessDay.findMany({
@@ -63,6 +64,21 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     dayMovements(db, active.id),
     owner ? db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [user],
   ]) : [[], [], []];
+  const [fieldBalances, fieldIssues, fieldWorkers] = active && canOversee ? await Promise.all([
+    db.fieldStockBalance.findMany({
+      where: { dayId: active.id },
+      include: { worker: { select: { name: true } }, product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
+      orderBy: [{ worker: { name: "asc" } }, { product: { sizeKg: "asc" } }],
+    }),
+    db.fieldStockIssue.findMany({
+      where: { dayId: active.id }, orderBy: [{ createdAt: "desc" }, { requestId: "desc" }], take: 15,
+      select: { referenceNo: true, createdAt: true, worker: { select: { name: true } }, manager: { select: { name: true } } },
+    }),
+    manager ? db.user.findMany({
+      where: { role: "WORKER", isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" },
+    }) : [],
+  ]) : [[], [], []];
+  const outstandingStock = fieldBalances.some(row => row.fullQty > 0 || row.emptyQty > 0);
   const visibleCash = canOversee ? cash : cash.filter(row => row.workerId === user.id);
   const cashiers = new Map(staff.map(row => [row.id, { id: row.id, name: row.name, expectedMinor: 0 }]));
   for (const row of visibleCash) cashiers.set(row.workerId, { id: row.workerId, name: row.name, expectedMinor: row.expectedMinor });
@@ -85,6 +101,21 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         </nav>
       </section>
       {active ? <>
+        {canOversee && <section className="card cash-list">
+          <h2>Field stock</h2>
+          {manager && <FieldStockIssueForm key={active.id} dayId={active.id} workers={fieldWorkers}
+            products={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg`, available: product.fullQty - product.reservedQty }))} />}
+          {fieldBalances.length ? <div className="table-wrap"><table>
+            <thead><tr><th>Worker</th><th>SKU</th><th>Issued full</th><th>Sold</th><th>Full in field</th><th>Empty in field</th></tr></thead>
+            <tbody>{fieldBalances.map(row => <tr key={`${row.workerId}:${row.productId}`}>
+              <td>{row.worker.name}</td><td>{row.product.brand.name} {row.product.sizeKg} kg</td>
+              <td>{row.issuedQty}</td><td>{row.issuedQty - row.fullQty}</td><td>{row.fullQty}</td><td>{row.emptyQty}</td>
+            </tr>)}</tbody>
+          </table></div> : <p className="subtle">No field stock issued for this session.</p>}
+          {fieldIssues.length > 0 && <details><summary>Recent stock issues</summary><ul>{fieldIssues.map(issue =>
+            <li key={issue.referenceNo}>{issue.referenceNo} · {issue.worker.name} · {issue.manager.name} · {stamp(issue.createdAt)}</li>
+          )}</ul></details>}
+        </section>}
         <section className="card cash-list"><h2>Session cash and payments</h2><DayCashBreakdown rows={visibleCash} /></section>
         <section className="card cash-list"><h2>Session stock activity</h2>
           <details><summary>Opening stock balances</summary><div className="table-wrap"><table>
@@ -96,7 +127,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         </section>
         <div className="cash-layout" id="closing-cash">
           {!manager && <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />}
-          {manager && <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />}
+          {manager && (outstandingStock ? <p className="subtle" role="status">Workers still hold full cylinders or empty shells. Reconcile field stock before closing.</p> : <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />)}
         </div>
       </> : manager && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
       <section id="cash-discrepancies" className="card cash-list">

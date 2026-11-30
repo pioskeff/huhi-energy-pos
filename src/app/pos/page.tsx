@@ -32,6 +32,16 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }) : null,
     activeBusinessDay(db),
   ]);
+  const fieldSale = session.role === "WORKER";
+  const fieldStock = fieldSale && day ? await db.fieldStockBalance.findMany({
+    where: { dayId: day.id, workerId: session.id },
+    select: { productId: true, fullQty: true, emptyQty: true },
+  }) : [];
+  const assigned = new Map(fieldStock.map(row => [row.productId, row]));
+  const catalogue = fieldSale ? products.map(product => ({
+    ...product, fullQty: assigned.get(product.id)?.fullQty ?? 0, reservedQty: 0,
+    emptyQty: assigned.get(product.id)?.emptyQty ?? 0,
+  })) : products;
   let restored: RestoredDiscount | undefined;
   if (saved && await isCurrentDiscount(db, saved)) {
     const items = discountLinesSchema.parse(saved.lines);
@@ -52,7 +62,8 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
       key={session.id}
       accountId={session.id}
       checkoutLocked={session.role === "WORKER" && !day}
-      products={products}
+      products={catalogue}
+      fieldSale={fieldSale}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
       canApprove={session.role === "BOSS"}
       discountMinimumCylinders={settings.discountMinimumCylinders}

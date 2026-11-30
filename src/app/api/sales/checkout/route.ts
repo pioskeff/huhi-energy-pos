@@ -92,7 +92,18 @@ export async function POST(request: Request) {
       if (returns.length && await tx.gasProduct.count({
         where: { id: { in: returns.map(line => line.productId) }, brand: { isActive: true } },
       }) !== returns.length) throw new Error("PRODUCT_NOT_FOUND");
+      const day = await activeBusinessDay(tx);
+      const fieldDay = session.role === "WORKER" ? day : null;
+      if (session.role === "WORKER" && !fieldDay) throw new Error("DAY_NOT_OPEN");
       for (const [productId, quantity] of quantities) {
+        if (fieldDay) {
+          const stock = await tx.fieldStockBalance.updateMany({
+            where: { dayId: fieldDay.id, workerId: session.id, productId, fullQty: { gte: quantity } },
+            data: { fullQty: { decrement: quantity } },
+          });
+          if (!stock.count) throw new Error("INSUFFICIENT_FIELD_STOCK");
+          continue;
+        }
         const product = productMap.get(productId)!;
         if (product.fullQty - product.reservedQty < quantity) throw new Error("INSUFFICIENT_STOCK");
       }
@@ -119,13 +130,12 @@ export async function POST(request: Request) {
       if (payment.method === "MPESA_PAYBILL" && payment.receivedMinor !== amountMinor) throw new Error("PAYBILL_AMOUNT_MISMATCH");
       const { businessName, receiptContact, receiptAddress } = await tx.businessSettings.findUniqueOrThrow({ where: { id: BUSINESS_SETTINGS_ID } });
       const receiptNo = receiptCode();
-      const day = await activeBusinessDay(tx);
-      if (session.role === "WORKER" && !day) throw new Error("DAY_NOT_OPEN");
       const created = await tx.sale.create({
         data: {
           receiptNo, clientId: client.id, workerId: session.id, totalAmount: subtotalMinor / 100,
           paymentMethod: payment.method, status: "COMPLETED", completedAt: new Date(),
           businessDayId: day?.id,
+          ...(fieldDay ? { fieldEmptyReturns: returns } : {}),
           items: { create: saleLines },
         },
         select: { id: true, receiptNo: true },
@@ -161,6 +171,17 @@ export async function POST(request: Request) {
         },
       });
 
+      if (fieldDay) {
+        for (const { productId, quantity } of returns) {
+          const keys = { dayId: fieldDay.id, workerId: session.id, productId };
+          await tx.fieldStockBalance.upsert({
+            where: { dayId_workerId_productId: keys },
+            create: { ...keys, emptyQty: quantity },
+            update: { emptyQty: { increment: quantity } },
+          });
+        }
+        return created;
+      }
       for (const [productId, quantity] of quantities) {
         const productLines = lines.filter(line => line.productId === productId);
         const refillQty = productLines.filter(line => line.itemType === "REFILL_SWAP").reduce((sum, line) => sum + line.quantity, 0);
@@ -185,6 +206,7 @@ export async function POST(request: Request) {
     if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
     if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
     if (message === "DAY_NOT_OPEN") return NextResponse.json({ error: "Waiting for the manager to open the day." }, { status: 409 });
+    if (message === "INSUFFICIENT_FIELD_STOCK") return NextResponse.json({ error: "This order exceeds your assigned field stock. Ask the manager for a top-up." }, { status: 409 });
     if (message === "INSUFFICIENT_STOCK") return NextResponse.json({ error: "There is not enough full stock to complete this order." }, { status: 409 });
     if (message === "EMPTY_RETURNS_INVALID") return NextResponse.json({ error: "Confirm the actual empty shells by brand and size. Their quantity cannot exceed the refills sold." }, { status: 400 });
     if (message === "INSUFFICIENT_TENDER") return NextResponse.json({ error: "Cash received is below the order total." }, { status: 400 });
