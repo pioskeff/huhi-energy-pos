@@ -13,6 +13,7 @@ import { activeBusinessDay } from "@/lib/active-business-day";
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ discount?: string | string[] }> }) {
   const session = await getActiveSession();
   if (!session) redirect("/login");
+  if (session.role === "MANAGER") redirect("/operations");
   const { discount } = await searchParams;
   const [products, settings, saved, day] = await Promise.all([
     db.gasProduct.findMany({
@@ -46,10 +47,11 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   }
   return <main className="shell pos-shell">
     {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : <WorkerHeader name={session.name} active="/pos" />}
-    <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} />
+    <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} worker={session.role === "WORKER"} />
     <PosWorkspace
       key={session.id}
       accountId={session.id}
+      checkoutLocked={session.role === "WORKER" && !day}
       products={products}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
       canApprove={session.role === "BOSS"}

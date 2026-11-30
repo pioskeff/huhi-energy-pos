@@ -23,6 +23,7 @@ const schema = z.discriminatedUnion("action", [
 
 export async function POST(request: Request) {
   const actor = await getActiveSession();
+  if (actor?.role === "MANAGER") return NextResponse.json({ error: "Cash entries belong to the cashier or owner." }, { status: 403 });
   if (!actor) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the cash amounts, reference and notes." }, { status: 400 });

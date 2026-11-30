@@ -10,6 +10,7 @@ datasource db {
 enum Role {
   BOSS
   WORKER
+  MANAGER
 }
 
 enum PaymentMethod {

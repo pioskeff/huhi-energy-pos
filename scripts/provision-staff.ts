@@ -5,7 +5,7 @@ import { newPassword, recoveryEmail } from "@/lib/password-recovery";
 import { normalizeKenyanPhone } from "@/lib/phone";
 
 const account = z.object({
-  role: z.enum(["BOSS", "WORKER"]),
+  role: z.enum(["BOSS", "WORKER", "MANAGER"]),
   name: z.string().trim().min(1).max(100),
   email: recoveryEmail,
   phone: z.string().max(30).transform(normalizeKenyanPhone),

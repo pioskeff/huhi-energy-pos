@@ -16,12 +16,12 @@ import { workerCashTotals } from "@/lib/worker-cash";
 export default async function WorkerDashboardPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
   const worker = await getActiveSession();
   if (!worker) redirect("/login");
-  if (worker.role !== "WORKER") redirect("/dashboard");
+  if (worker.role !== "WORKER") redirect(worker.role === "MANAGER" ? "/operations" : "/dashboard");
   const filters = await searchParams;
   const validated = reportPeriod(filters);
   const period = validated ?? reportPeriod({})!;
   const range = { gte: period.from, lt: period.effectiveEnd };
-  const [day, today, sales, deposited, cash, paybill, pending, approved, counts, variances] = await Promise.all([
+  const [day, today, sales, deposited, cash, paybill, pending, approved, variances] = await Promise.all([
     activeBusinessDay(db),
     db.businessDay.findUnique({ where: { dayKey: nairobiDateCode(period.now) }, select: { closedAt: true } }),
     db.sale.findMany({ where: { workerId: worker.id, status: "COMPLETED", ...saleDateFilter(range) }, select: {
@@ -33,7 +33,6 @@ export default async function WorkerDashboardPage({ searchParams }: { searchPara
     db.salePayment.count({ where: { sale: { workerId: worker.id }, source: "CUSTOMER", reconciledAt: null } }),
     db.discountRequest.count({ where: { workerId: worker.id, status: "PENDING" } }),
     db.discountRequest.count({ where: { workerId: worker.id, status: "APPROVED" } }),
-    db.stockTake.count({ where: { conductedBy: worker.id, status: "PENDING" } }),
     db.cashVariance.count({ where: { workerId: worker.id, resolvedAt: null } }),
   ]);
   const amounts = sales.reduce((total, sale) => ({
@@ -49,8 +48,7 @@ export default async function WorkerDashboardPage({ searchParams }: { searchPara
       </div><Link className="primary phase7-action" href="/pos">New sale</Link></div>
       <nav className="phase7-actions" aria-label="Quick actions">
         <Link className="secondary" href="/pos/cash">Record deposit</Link>
-        <Link className="secondary" href="/operations">{day ? "View or close day" : "Start or view day"}</Link>
-        <Link className="secondary" href="/stock-counts">Record physical count</Link>
+        <Link className="secondary" href="/operations">View day and record cash count</Link>
         <Link className="secondary" href="/pos">Request a discount in POS</Link>
         {worker.canSendStaffResets && <Link className="secondary" href="/staff-recovery">Staff password recovery</Link>}
       </nav>
@@ -69,7 +67,6 @@ export default async function WorkerDashboardPage({ searchParams }: { searchPara
           { label: "Paybill checks awaiting owner review", value: paybill, href: "/sales?view=pending" },
           { label: "Discount requests awaiting owner", value: pending, href: "/pos/discounts" },
           { label: "Approved discount requests", value: approved, href: "/pos/discounts" },
-          { label: "My stock counts awaiting review", value: counts, href: "/stock-counts" },
           { label: "My unresolved cash variances", value: variances, href: "/operations#cash-discrepancies" },
         ]} />
         <DashboardTasks title="My sales and cash" rows={[

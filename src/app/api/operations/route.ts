@@ -25,6 +25,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const actor = await getActiveSession();
   if (!actor) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  if (actor.role !== "MANAGER") return NextResponse.json({ error: "Only a manager can open or close the yard session." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Complete the stock count before saving the day." }, { status: 400 });
   const { requestId, ...input } = parsed.data;
@@ -44,9 +45,6 @@ export async function POST(request: Request) {
   }
   const previous = await replay();
   if (previous) return previous;
-  if (input.action === "OPEN" && actor.role !== "WORKER") {
-    return NextResponse.json({ error: "The worker on duty starts the day with an opening stock count." }, { status: 403 });
-  }
 
   try {
     const result = await writeTransaction(async tx => {
@@ -71,12 +69,11 @@ export async function POST(request: Request) {
       if (!claim.count) throw new Error("DAY_CLOSED");
       const day = await tx.businessDay.findUniqueOrThrow({ where: { id: input.dayId }, select: { id: true, openingCash: true } });
       const count = await savePhysicalCount(tx, input, actor.id);
-      const allCash = await dayCashSummary(tx, day, actor.id);
+      const allCash = await dayCashSummary(tx, day);
       const cash = allCash.map(({ requiresCount, ...row }) => ({
         ...row,
         actualMinor: requiresCount ? row.actualMinor : 0,
       }));
-      if (cash.find(row => row.workerId === actor.id)?.actualMinor === null) throw new Error("MY_CASH_COUNT");
       const variances = cash.filter(row => row.actualMinor !== row.expectedMinor);
       if ((count.status === "PENDING" || variances.length || cash.some(row => row.pendingPaybill || row.unverifiedDepositMinor)) && !input.exceptionNote) {
         throw new Error("EXCEPTION_NOTE");
@@ -115,7 +112,6 @@ export async function POST(request: Request) {
       where: { OR: [{ activeYard: MAIN_YARD }, { dayKey: nairobiDateCode() }] }, select: { id: true },
     }))) return NextResponse.json({ error: "A yard session is already open or this Nairobi business date has already closed." }, { status: 409 });
     if (code === "DAY_CLOSED") return NextResponse.json({ error: "This day is already closed. Reload the operations page." }, { status: 409 });
-    if (code === "MY_CASH_COUNT") return NextResponse.json({ error: "Save your current physical cash count before closing, even if it is zero." }, { status: 409 });
     if (code === "EXCEPTION_NOTE") return NextResponse.json({ error: "To close with discrepancies, missing cash counts, or pending payment checks, explain the closing exception." }, { status: 409 });
     if (code === "CASH_LIMIT") return NextResponse.json({ error: "A cash balance exceeds the supported amount for closing." }, { status: 409 });
     throw error;

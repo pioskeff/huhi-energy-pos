@@ -10,6 +10,7 @@ const schema = physicalCountSchema.extend({ requestId: z.uuid() });
 export async function POST(request: Request) {
   const worker = await getActiveSession();
   if (!worker) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  if (worker.role === "WORKER") return NextResponse.json({ error: "Only the manager or owner can record physical stock counts." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter a whole number for each physical stock count." }, { status: 400 });
   const { requestId, notes, items } = parsed.data;

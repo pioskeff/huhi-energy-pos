@@ -1,7 +1,7 @@
 import { compare } from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createSession } from "@/lib/auth";
+import { createSession, workspaceHome } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 const schema = z.object({
@@ -18,5 +18,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "The sign-in details were not recognized." }, { status: 401 });
   }
   await createSession(user);
-  return NextResponse.json({ role: user.role, redirectTo: user.role === "BOSS" ? "/dashboard" : "/pos/home" });
+  return NextResponse.json({ role: user.role, redirectTo: workspaceHome(user.role) });
 }

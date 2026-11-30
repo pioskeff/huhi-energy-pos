@@ -5,7 +5,7 @@ import { DateFilter } from "@/components/date-filter";
 import { StockCountForm } from "@/components/stock-count-form";
 import { StockCountReview } from "@/components/stock-count-review";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
-import { WorkerHeader } from "@/components/worker-header";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { getActiveSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatMinor } from "@/lib/money";
@@ -18,6 +18,7 @@ const stamp = (date: Date) => date.toLocaleString("en-KE", { dateStyle: "medium"
 export default async function StockCountsPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
   const user = await getActiveSession();
   if (!user) redirect("/login");
+  if (user.role === "WORKER") redirect("/pos/home");
   const owner = user.role === "BOSS";
   const query = await searchParams;
   const scope = recordDateFilter(query);
@@ -40,11 +41,11 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
   ]);
   return (
     <main className="shell">
-      {owner ? <BossHeader name={user.name} active="inventory" /> : <WorkerHeader name={user.name} active="/stock-counts" />}
+      {owner ? <BossHeader name={user.name} active="inventory" /> : <WorkspaceHeader name={user.name} active="/stock-counts" manager />}
       <div className="content cash-workspace">
       <div className="page-title-row">
         <h1 className="page-title">Stock counts</h1>
-        <Link className="secondary" href={owner ? "/dashboard/inventory" : "/pos"}>Back to {owner ? "inventory" : "POS"}</Link>
+        <Link className="secondary" href={owner ? "/dashboard/inventory" : "/operations"}>Back to {owner ? "inventory" : "daily operations"}</Link>
       </div>
       <StockCountForm products={products.map(({ brand, sizeKg, ...counts }) => ({ ...counts, label: `${brand.name} ${sizeKg} kg` }))} />
       <section className="card cash-list">

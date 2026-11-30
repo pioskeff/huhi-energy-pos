@@ -23,8 +23,8 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
-  accountId: string; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+export function PosWorkspace({ accountId, checkoutLocked, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
+  accountId: string; checkoutLocked: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
   discountMinimumCylinders: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
@@ -390,7 +390,7 @@ export function PosWorkspace({ accountId, products, paybill, canApprove, discoun
         </div>}
         <div className="cart-total"><span>{approved ? "Amount due" : "Total"}</span><strong>{formatMinor(payableMinor)}</strong></div>
         <button className="secondary danger full" disabled={!cart.length || busy || withdrawing} onClick={() => void clearCart()}>Clear order</button>
-        <button className="primary full" disabled={!draftReady || !online || !order || busy || withdrawing || (pendingId !== checkedId) || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
+        <button className="primary full" disabled={checkoutLocked || !draftReady || !online || !order || busy || withdrawing || (pendingId !== checkedId) || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
           setCheckoutDiscount(approved);
           setPaymentOpen(true);
         }}>{pendingId ? "Retry interrupted checkout" : "Record payment"}</button>

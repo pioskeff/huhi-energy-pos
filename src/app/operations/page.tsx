@@ -8,6 +8,7 @@ import { OperationsCashForm } from "@/components/operations-cash-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { StockCountForm } from "@/components/stock-count-form";
 import { WorkerHeader } from "@/components/worker-header";
+import { WorkspaceHeader } from "@/components/workspace-header";
 import { MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { nairobiDateCode } from "@/lib/business-time";
@@ -22,6 +23,8 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
   const user = await getActiveSession();
   if (!user) redirect("/login");
   const owner = user.role === "BOSS";
+  const manager = user.role === "MANAGER";
+  const canOversee = owner || manager;
   const filters = await searchParams;
   const scope = recordDateFilter(filters);
   const page = readPage(filters.page);
@@ -48,36 +51,36 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
       skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
     }),
     db.cashVariance.findMany({
-      where: { resolvedAt: null, ...(owner ? {} : { workerId: user.id }) },
+      where: { resolvedAt: null, ...(canOversee ? {} : { workerId: user.id }) },
       include: { worker: { select: { name: true } }, day: { select: { referenceNo: true } } },
       orderBy: { createdAt: "asc" },
     }),
-    db.stockTake.count({ where: { status: "PENDING", ...(owner ? {} : { conductedBy: user.id }) } }),
-    db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, ...(owner ? {} : { sale: { workerId: user.id } }) } }),
+    db.stockTake.count({ where: { status: "PENDING", ...(canOversee ? {} : { conductedBy: user.id }) } }),
+    db.salePayment.count({ where: { source: "CUSTOMER", reconciledAt: null, ...(canOversee ? {} : { sale: { workerId: user.id } }) } }),
   ]);
   const [cash, movements, staff] = active ? await Promise.all([
-    dayCashSummary(db, active, user.id),
+    dayCashSummary(db, active, manager ? undefined : user.id),
     dayMovements(db, active.id),
     owner ? db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [user],
   ]) : [[], [], []];
-  const visibleCash = owner ? cash : cash.filter(row => row.workerId === user.id);
+  const visibleCash = canOversee ? cash : cash.filter(row => row.workerId === user.id);
   const cashiers = new Map(staff.map(row => [row.id, { id: row.id, name: row.name, expectedMinor: 0 }]));
   for (const row of visibleCash) cashiers.set(row.workerId, { id: row.workerId, name: row.name, expectedMinor: row.expectedMinor });
   const stockSheet = products.map(({ brand, sizeKg, ...row }) => ({ ...row, label: `${brand.name} ${sizeKg} kg` }));
 
   return (
     <main className="shell">
-      {owner ? <BossHeader name={user.name} active="operations" /> : <WorkerHeader name={user.name} active="/operations" />}
+      {owner ? <BossHeader name={user.name} active="operations" /> : manager ? <WorkspaceHeader name={user.name} active="/operations" manager /> : <WorkerHeader name={user.name} active="/operations" />}
       <div className="content cash-workspace">
-      <div className="page-title-row"><h1 className="page-title">Daily operations</h1><Link className="secondary" href={owner ? "/dashboard" : "/pos"}>Back to workspace</Link></div>
+      <div className="page-title-row"><h1 className="page-title">Daily operations</h1>{!manager && <Link className="secondary" href={owner ? "/dashboard" : "/pos/home"}>Back to workspace</Link>}</div>
       <section className="card cash-list">
         <h2>{active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>
         {active && <p>{active.referenceNo} · Opened by {active.openedBy.name} · {stamp(active.openedAt)} · Opening count {active.opening.auditCode}</p>}
         {!active && today?.closedAt && <Link className="table-link" href={`/operations/${today.id}`}>Open today’s closing report</Link>}
-        {owner && !active && !today?.closedAt && <p className="subtle">Waiting for the worker on duty to submit the opening stock count and start the day.</p>}
+        {!active && !today?.closedAt && <p className="subtle" role="status">{manager ? "Start Day to record the opening yard count and enable worker checkout." : "Waiting for the manager to open the day."}</p>}
         <nav className="payment-filters" aria-label="Open operations issues">
-          <Link href={owner ? "/stock-counts?view=pending" : "/stock-counts"}>Stock counts awaiting review ({openStock})</Link>
-          {owner ? <Link href="/dashboard/payments?view=pending">Paybill awaiting review ({openPaybill})</Link> : <span>Your Paybill awaiting review ({openPaybill})</span>}
+          {canOversee && <Link href="/stock-counts?view=pending">Stock counts awaiting review ({openStock})</Link>}
+          {owner ? <Link href="/dashboard/payments?view=pending">Paybill awaiting review ({openPaybill})</Link> : <span>{manager ? "Paybill awaiting owner review" : "Your Paybill awaiting review"} ({openPaybill})</span>}
           <a href="#cash-discrepancies">Open cash issues ({issues.length})</a>
         </nav>
       </section>
@@ -92,10 +95,10 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           <DayStockMovements rows={movements} />
         </section>
         <div className="cash-layout" id="closing-cash">
-          <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
-          <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />
+          {!manager && <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />}
+          {manager && <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />}
         </div>
-      </> : !owner && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
+      </> : manager && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}
       <section id="cash-discrepancies" className="card cash-list">
         <h2>Unresolved cash discrepancies</h2>
         {issues.length ? issues.map(issue => (

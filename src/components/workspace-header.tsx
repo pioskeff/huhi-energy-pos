@@ -47,22 +47,26 @@ const workerGroups = [
   { title: "Operations", links: [
     { href: "/pos/cash", label: "My cash", icon: Wallet },
     { href: "/operations", label: "Daily operations", icon: CalendarDays },
-    { href: "/stock-counts", label: "Stock counts", icon: ClipboardCheck },
     { href: "/pos/discounts", label: "My discounts", icon: Tags },
   ] },
 ] satisfies { title: string; links: Destination[] }[];
 
+const managerGroups = [{ title: "Yard", links: [
+  { href: "/operations", label: "Daily operations", short: "Operations", icon: CalendarDays },
+  { href: "/stock-counts", label: "Stock counts", short: "Counts", icon: ClipboardCheck },
+] }] satisfies { title: string; links: Destination[] }[];
+
 const ownerTabs = ["/dashboard", "/pos", "/dashboard/inventory"];
 const workerTabs = ["/pos/home", "/pos", "/sales"];
 
-export function WorkspaceHeader({ name, active, owner }: { name: string; active: string; owner: boolean }) {
+export function WorkspaceHeader({ name, active, owner = false, manager = false }: { name: string; active: string; owner?: boolean; manager?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   const more = useRef<HTMLDialogElement>(null);
-  const groups = owner ? ownerGroups : workerGroups;
-  const tabs = owner ? ownerTabs : workerTabs;
+  const groups = manager ? managerGroups : owner ? ownerGroups : workerGroups;
+  const tabs = manager ? ["/operations", "/stock-counts"] : owner ? ownerTabs : workerTabs;
   const destinations = groups.flatMap<Destination>(group => group.links);
   const title = destinations.find(link => link.href === active)?.label ?? "Workspace";
-  const role = owner ? "Owner" : "Worker";
+  const role = manager ? "Manager" : owner ? "Owner" : "Worker";
 
   function navLink({ href, label, icon: Icon, short }: Destination, compact = false) {
     return <Link key={href} href={href} title={label} aria-label={label}
@@ -92,12 +96,12 @@ export function WorkspaceHeader({ name, active, owner }: { name: string; active:
         {group.links.map(link => navLink(link))}
       </div>)}
     </nav>
-    <nav className="workspace-tabs" aria-label={role + " navigation"}>
+    <nav className={manager ? "workspace-tabs manager-tabs" : "workspace-tabs"} aria-label={role + " navigation"}>
       {tabs.map(href => navLink(destinations.find(link => link.href === href)!, true))}
-      <button type="button" className={tabs.includes(active) ? undefined : "section-active"}
+      {!manager && <button type="button" className={tabs.includes(active) ? undefined : "section-active"}
         aria-haspopup="dialog" onClick={() => more.current?.showModal()}>
         <Ellipsis size={21} aria-hidden="true" /><span>More</span>
-      </button>
+      </button>}
     </nav>
     <dialog className="workspace-more" ref={more} aria-labelledby="workspace-more-title">
       <div className="workspace-more-head">

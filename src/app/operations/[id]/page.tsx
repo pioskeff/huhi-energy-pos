@@ -17,7 +17,7 @@ export default async function ClosingReport({ params }: { params: Promise<{ id: 
   const user = await getActiveSession();
   if (!user) redirect("/login");
   const { id } = await params;
-  const owner = user.role === "BOSS";
+  const owner = user.role !== "WORKER";
   const day = await db.businessDay.findFirst({
     where: { id, closedAt: { not: null } },
     include: {

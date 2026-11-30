@@ -15,6 +15,7 @@ const root = process.cwd();
 const fakePassword = "Release-test-only-password!";
 const destination = "Test cashier deposit";
 const staff = {
+  manager: { role: "MANAGER", email: "manager@release.example", phone: "0711000004" },
   owner: { role: "BOSS", email: "owner@release.example", phone: "0711000001" },
   worker: { role: "WORKER", email: "worker@release.example", phone: "0711000002" },
   other: { role: "WORKER", email: "other@release.example", phone: "0711000003" },
@@ -99,7 +100,7 @@ async function release(t) {
     assert.match(session, /Secure/i);
     cookie[as] = session.split(";")[0];
     const { redirectTo } = await response.json();
-    assert.equal(redirectTo, as === "owner" ? "/dashboard" : "/pos/home");
+    assert.equal(redirectTo, { owner: "/dashboard", manager: "/operations" }[as] ?? "/pos/home");
   }
   async function mailCount(count) {
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -136,7 +137,7 @@ async function release(t) {
       await login(name);
     }
     runNode(["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"], env, { expected: 1 });
-    assert.equal(await db.user.count(), 3);
+    assert.equal(await db.user.count(), 4);
     await request("/api/auth/demo", { body: { role: "BOSS" }, status: 404 });
   });
 
@@ -184,10 +185,18 @@ async function release(t) {
     const opening = { ...await countInput(false), action: "OPEN" };
     await request("/api/operations", { as: "owner", body: opening, status: 403 });
     const ownerOps = await request("/operations", { as: "owner", raw: true });
-    assert.ok((await ownerOps.text()).includes("Waiting for the worker on duty"));
-    day = await request("/api/operations", { as: "worker", body: opening, status: 201 });
-    assert.deepEqual(await request("/api/operations", { as: "worker", body: opening }), day);
-    await request("/api/operations", { as: "other", body: { ...opening, requestId: randomUUID() }, status: 409 });
+    assert.match(await ownerOps.text(), /Waiting for the manager to open the day/);
+    const managerOps = await request("/operations", { as: "manager", raw: true });
+    assert.match(await managerOps.text(), /Start Day to record the opening yard count/);
+    const workerPos = await request("/pos", { as: "worker", raw: true });
+    assert.match(await workerPos.text(), /Waiting for the manager to open the day/);
+    const beforeOpening = checkout([line(six, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 1000000 });
+    await request("/api/sales/checkout", { as: "worker", body: beforeOpening, status: 409 });
+    await request("/api/sales/checkout", { as: "manager", body: beforeOpening, status: 403 });
+    await request("/api/operations", { as: "worker", body: opening, status: 403 });
+    day = await request("/api/operations", { as: "manager", body: opening, status: 201 });
+    assert.deepEqual(await request("/api/operations", { as: "manager", body: opening }), day);
+    await request("/api/operations", { as: "manager", body: { ...opening, requestId: randomUUID() }, status: 409 });
   });
 
   await t.test("mixed-weight discount, cash tender, ownership, replay and recorded costs", async () => {
@@ -289,8 +298,9 @@ async function release(t) {
     assert.equal(await db.inventoryEntry.count(), 1);
     const physical = await countInput(true);
     const { notes, ...withoutObservation } = physical;
-    await request("/api/inventory/stock-take", { as: "worker", body: withoutObservation, status: 400 });
-    const { stockTake } = await request("/api/inventory/stock-take", { as: "worker", body: physical, status: 201 });
+    await request("/api/inventory/stock-take", { as: "worker", body: physical, status: 403 });
+    await request("/api/inventory/stock-take", { as: "manager", body: withoutObservation, status: 400 });
+    const { stockTake } = await request("/api/inventory/stock-take", { as: "manager", body: physical, status: 201 });
     assert.equal(stockTake.status, "PENDING");
     const before = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
     const review = { status: "APPROVED" };
@@ -321,9 +331,11 @@ async function release(t) {
       action: "COUNT", requestId: randomUUID(), dayId: day.id, workerId: worker.id, expectedMinor: 410000, actualMinor: 409500, note: "Test shortage",
     } });
     const close = { ...await countInput(false), action: "CLOSE", dayId: day.id, exceptionNote: "" };
-    await request("/api/operations", { as: "worker", body: close, status: 409 });
+    await request("/api/operations", { as: "worker", body: close, status: 403 });
+    await request("/api/operations", { as: "owner", body: close, status: 403 });
+    await request("/api/operations", { as: "manager", body: close, status: 409 });
     close.exceptionNote = "Recorded test variance and outstanding deposit review.";
-    await request("/api/operations", { as: "worker", body: close, status: 201 });
+    await request("/api/operations", { as: "manager", body: close, status: 201 });
     const closed = await db.businessDay.findUniqueOrThrow({ where: { id: day.id }, include: { cashVariances: true } });
     assert.equal(closed.activeYard, null);
     assert.equal(closed.closeSnapshot.cash.find(row => row.workerId === worker.id).expectedMinor, 410000);
@@ -372,6 +384,10 @@ async function release(t) {
   });
 
   await t.test("simultaneous checkout cannot oversell or create duplicate stock movements", async () => {
+    // Move the closed fixture to the prior Nairobi business date to exercise the next session.
+    const previousDate = new Date(Date.now() + 10_800_000 - 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    await db.businessDay.update({ where: { id: day.id }, data: { dayKey: previousDate } });
+    await request("/api/operations", { as: "manager", body: { ...await countInput(false), action: "OPEN" }, status: 201 });
     const { brand } = await request("/api/brands", { as: "owner", status: 201, body: {
       name: "Release concurrency", products: [
         { sizeKg: 6, refillPrice: 500, outrightPrice: 1000, fullQty: 1, emptyQty: 0 },
