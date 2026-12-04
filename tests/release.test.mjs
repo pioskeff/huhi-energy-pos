@@ -697,6 +697,13 @@ async function release(t) {
       ],
     } });
     const sku = brand.products.find(row => row.sizeKg === 6);
+    const managerInventory = await request("/dashboard/inventory", { as: "manager", raw: true });
+    const inventoryPage = await managerInventory.text();
+    assert.match(inventoryPage, /Yard stock and prices/);
+    assert.match(inventoryPage, /Stock movement history/);
+    assert.doesNotMatch(inventoryPage, /Add gas brand|Recent unit cost changes/);
+    await request("/dashboard/inventory", { as: "worker", status: 307, raw: true });
+    await request("/dashboard/inventory/movements", { as: "worker", status: 307, raw: true });
     const path = "/api/inventory/restock";
     const entry = (type, fullQuantity, emptyQuantity) => ({
       requestId: randomUUID(), type, party: "Release stock supplier", externalReference: `MANAGER-STOCK-${type}`,
@@ -738,6 +745,19 @@ async function release(t) {
     }
     const history = await request("/dashboard/purchases", { as: "manager", raw: true });
     assert.match(await history.text(), new RegExp(receipt.referenceNo));
+    const managerStock = await request("/api/inventory", { as: "manager" });
+    const ownerStock = await request("/api/inventory", { as: "owner" });
+    const managerSku = managerStock.products.find(row => row.id === sku.id);
+    const ownerSku = ownerStock.products.find(row => row.id === sku.id);
+    assert.deepEqual([managerSku.fullQty, managerSku.emptyQty], [ownerSku.fullQty, ownerSku.emptyQty]);
+    assert.equal("outrightCostMinor" in managerSku, false);
+    assert.equal("outrightCostMinor" in ownerSku, true);
+    assert.deepEqual(managerStock.costChanges, []);
+    const stockHistory = await request("/dashboard/inventory/movements", { as: "manager", raw: true });
+    assert.match(await stockHistory.text(), new RegExp(receipt.referenceNo));
+    const { stockTake } = await request("/api/inventory/stock-take", { as: "owner", status: 201, body: await countInput(false) });
+    const countHistory = await request("/stock-counts", { as: "manager", raw: true });
+    assert.match(await countHistory.text(), new RegExp(stockTake.auditCode));
   });
 
   await t.test("PostgreSQL migration replay preserves existing rows and settings", async () => {

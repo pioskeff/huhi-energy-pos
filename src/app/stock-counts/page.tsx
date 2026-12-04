@@ -23,7 +23,7 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
   const query = await searchParams;
   const scope = recordDateFilter(query);
   const page = readPage(query.page);
-  const pending = owner && query.view === "pending";
+  const pending = query.view === "pending";
   const [products, audits] = await Promise.all([
     db.gasProduct.findMany({
       where: { brand: { isActive: true } },
@@ -31,7 +31,7 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
       orderBy: [{ brand: { name: "asc" } }, { sizeKg: "asc" }],
     }),
     db.stockTake.findMany({
-      where: { ...(owner ? {} : { conductedBy: user.id }), ...(pending ? { status: "PENDING" } : {}), createdAt: scope.range },
+      where: { ...(pending ? { status: "PENDING" } : {}), createdAt: scope.range },
       include: { user: { select: { name: true } }, reviewedBy: { select: { name: true } }, items: {
         include: { product: { select: { sizeKg: true, brand: { select: { name: true } } } } },
       } },
@@ -45,16 +45,16 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
       <div className="content cash-workspace">
       <div className="page-title-row">
         <h1 className="page-title">Stock counts</h1>
-        <Link className="secondary" href={owner ? "/dashboard/inventory" : "/operations"}>Back to {owner ? "inventory" : "daily operations"}</Link>
+        <Link className="secondary" href="/dashboard/inventory">Back to inventory</Link>
       </div>
       <StockCountForm products={products.map(({ brand, sizeKg, ...counts }) => ({ ...counts, label: `${brand.name} ${sizeKg} kg` }))} />
       <section className="card cash-list">
-        <h2>{owner ? "Count history and variances" : "My submitted counts"}</h2>
+        <h2>Count history and variances</h2>
         <DateFilter action="/stock-counts" period={scope.period} filters={query} invalid={scope.invalid} keep={["view"]} />
-        {owner && <nav className="payment-filters" aria-label="Count history">
+        <nav className="payment-filters" aria-label="Count history">
           <Link href={dateHref("/stock-counts", scope.params)} aria-current={!pending ? "page" : undefined}>All counts</Link>
           <Link href={dateHref("/stock-counts", scope.params, { view: "pending" })} aria-current={pending ? "page" : undefined}>Awaiting review</Link>
-        </nav>}
+        </nav>
         {!audits.length && <p className="subtle">No counts on this page.</p>}
         {audits.slice(0, RECORD_PAGE_SIZE).map(audit => (
           <article className="cash-record" key={audit.id}>

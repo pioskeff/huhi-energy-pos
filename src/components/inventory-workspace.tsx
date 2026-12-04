@@ -10,40 +10,41 @@ import { formatMinor } from "@/lib/money";
 
 type Product = {
   id: string; sizeKg: number; fullQty: number; reservedQty: number; emptyQty: number; damagedFullQty: number;
-  damagedEmptyQty: number; refillPrice: number; outrightPrice: number; refillCostMinor: number;
-  outrightCostMinor: number; costVersion: number; costEstimated: boolean;
-  brand: { name: string; colorHex: string };
+  damagedEmptyQty: number; refillPrice: number; outrightPrice: number;
+  brand: { name: string };
 };
+type CatalogueProduct = Product & { refillCostMinor: number; outrightCostMinor: number; costVersion: number; costEstimated: boolean };
+type ProductLabel = Pick<Product, "sizeKg" | "brand">;
 type Movement = {
   id: string; type: string; fullDelta: number; emptyDelta: number; fullBefore: number | null; fullAfter: number | null;
   emptyBefore: number | null; emptyAfter: number | null; damagedFullDelta: number; damagedEmptyDelta: number;
-  referenceNo: string | null; createdAt: string; notes: string | null; product: Product; user: { name: string };
+  referenceNo: string | null; createdAt: string; notes: string | null; product: ProductLabel; user: { name: string };
 };
 type PriceChange = {
   id: string; previousRefillPrice: number; newRefillPrice: number; previousOutrightPrice: number;
-  newOutrightPrice: number; createdAt: string; product: Product; changedBy: { name: string };
+  newOutrightPrice: number; createdAt: string; product: ProductLabel; changedBy: { name: string };
 };
 type CostChange = {
   id: string; oldRefillMinor: number; newRefillMinor: number; oldOutrightMinor: number; newOutrightMinor: number;
-  oldEstimated: boolean; newEstimated: boolean; createdAt: string; product: Product; changedBy: { name: string };
+  oldEstimated: boolean; newEstimated: boolean; createdAt: string; product: ProductLabel; changedBy: { name: string };
 };
 type Inventory = {
-  products: Product[]; movements: Movement[]; priceChanges: PriceChange[]; costChanges: CostChange[];
+  products: (Product | CatalogueProduct)[]; movements: Movement[]; priceChanges: PriceChange[]; costChanges: CostChange[];
   pendingCounts: number; page: number; hasMore: boolean;
 };
 
 const date = (value: string) => new Date(value).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" });
-const label = (product: Product) => `${product.brand.name} ${product.sizeKg} kg`;
+const label = (product: ProductLabel) => `${product.brand.name} ${product.sizeKg} kg`;
 const signed = (value: number) => value > 0 ? `+${value}` : String(value);
 function movementBalance(before: number | null, after: number | null, delta: number) {
   return before === null || after === null ? signed(delta) : `${before} → ${after} (${signed(delta)})`;
 }
 
-export function InventoryWorkspace() {
+export function InventoryWorkspace({ owner }: { owner: boolean }) {
   const [data, setData] = useState<Inventory>({
     products: [], movements: [], priceChanges: [], costChanges: [], pendingCounts: 0, page: 1, hasMore: false,
   });
-  const [editor, setEditor] = useState<{ product: Product; type: "price" | "cost" } | null>(null);
+  const [editor, setEditor] = useState<{ product: CatalogueProduct; type: "price" | "cost" } | null>(null);
   const [brandOpen, setBrandOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,7 +65,7 @@ export function InventoryWorkspace() {
   }, []);
 
   useEffect(() => {
-    // Load the owner inventory view on entry.
+    // Load yard inventory when the workspace opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
@@ -78,12 +79,12 @@ export function InventoryWorkspace() {
   return (
     <section className="content inventory-content">
       <div className="page-title-row">
-        <div><h1 className="page-title">Inventory management</h1><p className="subtle">Review yard stock, manage prices and costs, and approve stock counts.</p></div>
+        <div><h1 className="page-title">Inventory management</h1><p className="subtle">{owner ? "Review yard stock, manage prices and costs, and approve stock counts." : "Review yard stock, record stock entries, and submit physical counts."}</p></div>
         <div className="inventory-actions">
-          <Link className="secondary" href="/stock-counts?view=pending">Review stock counts{data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
+          <Link className="secondary" href={owner ? "/stock-counts?view=pending" : "/stock-counts"}>{owner ? "Review stock counts" : "Stock count"}{owner && data.pendingCounts ? ` (${data.pendingCounts} pending)` : ""}</Link>
           <Link className="secondary" href="/dashboard/inventory/movements">Stock movement history</Link>
           <Link className="primary" href="/dashboard/purchases">Purchases and stock entries</Link>
-          <button className="secondary" onClick={() => setBrandOpen(true)}><Plus size={17} /> Add gas brand</button>
+          {owner && <button className="secondary" onClick={() => setBrandOpen(true)}><Plus size={17} /> Add gas brand</button>}
         </div>
       </div>
       {error && <div className="inline-alert error-alert" role="alert">{error}</div>}
@@ -95,9 +96,9 @@ export function InventoryWorkspace() {
         ))}
       </div>
       <section className="card inventory-card">
-        <div className="section-head"><h2>Stock levels, prices and costs</h2><button className="secondary refresh-button" onClick={() => void load(data.page)} disabled={loading}><RefreshCw size={15} /> Refresh</button></div>
-        <div className="table-wrap"><table className="inventory-stock-table" role="table" aria-label="Stock levels, prices and costs">
-          <thead><tr><th>SKU</th><th>Full / reserved</th><th>Empty</th><th>Damaged full / empty</th><th>Selling refill / outright</th><th>Cost refill / outright</th><th>Actions</th></tr></thead>
+        <div className="section-head"><h2>{owner ? "Yard stock, prices and costs" : "Yard stock and prices"}</h2><button className="secondary refresh-button" onClick={() => void load(data.page)} disabled={loading}><RefreshCw size={15} /> Refresh</button></div>
+        <div className="table-wrap"><table className="inventory-stock-table" role="table" aria-label={owner ? "Yard stock, prices and costs" : "Yard stock and prices"}>
+          <thead><tr><th>SKU</th><th>Full / reserved</th><th>Empty</th><th>Damaged full / empty</th><th>Selling refill / outright</th>{owner && <><th>Cost refill / outright</th><th>Actions</th></>}</tr></thead>
           <tbody>{data.products.map(product => (
             <tr key={product.id}>
               <td className="stock-sku">{label(product)}</td>
@@ -105,11 +106,11 @@ export function InventoryWorkspace() {
               <td><span className="stock-label" aria-hidden="true">Empty shells</span>{product.emptyQty}</td>
               <td><span className="stock-label" aria-hidden="true">Damaged full / empty</span>{product.damagedFullQty} / {product.damagedEmptyQty}</td>
               <td><span className="stock-label" aria-hidden="true">Selling refill / outright</span>{product.refillPrice && product.outrightPrice ? `${formatMinor(product.refillPrice * 100)} / ${formatMinor(product.outrightPrice * 100)}` : "Prices not set"}</td>
-              <td><span className="stock-label" aria-hidden="true">Cost refill / outright</span>{formatMinor(product.refillCostMinor)} / {formatMinor(product.outrightCostMinor)}{product.costEstimated && " (sample)"}</td>
+              {owner && "costVersion" in product && <><td><span className="stock-label" aria-hidden="true">Cost refill / outright</span>{formatMinor(product.refillCostMinor)} / {formatMinor(product.outrightCostMinor)}{product.costEstimated && " (sample)"}</td>
               <td><button className="link-button" onClick={() => setEditor({ product, type: "price" })}>Edit prices</button>
-                <button className="link-button" onClick={() => setEditor({ product, type: "cost" })}>Edit costs</button></td>
+                <button className="link-button" onClick={() => setEditor({ product, type: "cost" })}>Edit costs</button></td></>}
             </tr>
-          ))}{!data.products.length && <tr><td colSpan={7}>{loading ? "Loading inventory…" : "No active SKUs."}</td></tr>}</tbody>
+          ))}{!data.products.length && <tr><td colSpan={owner ? 7 : 5}>{loading ? "Loading inventory…" : "No active SKUs."}</td></tr>}</tbody>
         </table></div>
       </section>
       <section className="card inventory-card">
@@ -132,7 +133,7 @@ export function InventoryWorkspace() {
           <button className="secondary" disabled={loading || !data.hasMore} onClick={() => void load(data.page + 1)}>Next</button>
         </div>}
       </section>
-      <section className="card inventory-card">
+      {owner && <><section className="card inventory-card">
         <div className="section-head"><h2>Recent unit cost changes</h2></div>
         <div className="table-wrap"><table>
           <thead><tr><th>Time</th><th>SKU</th><th>Refill</th><th>Outright</th><th>Cost status</th><th>Changed by</th></tr></thead>
@@ -155,7 +156,8 @@ export function InventoryWorkspace() {
           ))}{!data.priceChanges.length && <tr><td colSpan={5}>No selling prices have been edited.</td></tr>}</tbody>
         </table></div>
       </section>
-      {brandOpen && <BrandForm onClose={() => setBrandOpen(false)} onSaved={() => {
+      </>}
+      {owner && brandOpen && <BrandForm onClose={() => setBrandOpen(false)} onSaved={() => {
         setNotice("Gas brand added.");
         void load(data.page);
       }} />}

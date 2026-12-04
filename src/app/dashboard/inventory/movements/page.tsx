@@ -3,14 +3,15 @@ import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { DateFilter } from "@/components/date-filter";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
-import { requireActiveOwner } from "@/lib/auth";
+import { WorkspaceHeader } from "@/components/workspace-header";
+import { requireInventoryOperator } from "@/lib/auth";
 import { productName, reportDate } from "@/lib/business-report";
 import { db } from "@/lib/db";
 import { dateHref, recordDateFilter, type ReportFilters } from "@/lib/report-period";
 
 export default async function StockMovementsPage({ searchParams }: { searchParams: Promise<ReportFilters> }) {
-  const owner = await requireActiveOwner();
-  if (!owner) redirect("/");
+  const operator = await requireInventoryOperator();
+  if (!operator) redirect("/");
   const filters = await searchParams;
   const scope = recordDateFilter(filters);
   const page = readPage(filters.page);
@@ -20,7 +21,7 @@ export default async function StockMovementsPage({ searchParams }: { searchParam
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * RECORD_PAGE_SIZE, take: RECORD_PAGE_SIZE + 1,
   });
   return <main className="shell">
-    <BossHeader name={owner.name} active="inventory" />
+    {operator.role === "BOSS" ? <BossHeader name={operator.name} active="inventory" /> : <WorkspaceHeader name={operator.name} active="/dashboard/inventory" manager />}
     <section className="content">
       <div className="page-title-row"><h1 className="page-title">Stock movement history</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
       <DateFilter action="/dashboard/inventory/movements" period={scope.period} filters={filters} invalid={scope.invalid} />

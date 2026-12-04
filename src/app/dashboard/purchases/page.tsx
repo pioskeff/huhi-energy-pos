@@ -37,7 +37,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
     <main className="shell">
       {owner ? <BossHeader name={operator.name} active="purchases" /> : <WorkspaceHeader name={operator.name} active="/dashboard/purchases" manager />}
       <section className="content cash-workspace">
-        <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href={owner ? "/dashboard/inventory" : "/operations"}>{owner ? "Back to inventory" : "Daily operations"}</Link></div>
+        <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
         <div className="cash-layout">
           <InventoryEntryForm canAdjust={owner} products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
           <section className="card cash-list">
