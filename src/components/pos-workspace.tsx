@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { OfflineActivity } from "@/components/offline-activity";
 import { CheckoutPayment } from "@/components/checkout-payment";
 import { useOnline } from "@/components/connection-notice";
 import { DiscountRequestForm } from "@/components/discount-request-form";
@@ -23,8 +24,8 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
-  accountId: string; checkoutLocked: boolean; handbackReference?: string; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
+export function PosWorkspace({ accountId, offlineDayId, checkoutLocked, handbackReference, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
+  offlineDayId?: string; accountId: string; checkoutLocked: boolean; handbackReference?: string; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
   discountMinimumCylinders: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
@@ -39,6 +40,7 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
   const [client, setClient] = useState<Client | null>(restored?.client ?? null);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<Client[]>([]);
+  const knownClients = useRef(new Map<string, Client>());
   const [clientSearchOpen, setClientSearchOpen] = useState(false);
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [clientForm, setClientForm] = useState({ name: "", phone: "", location: "", clientType: "HOUSEHOLD" });
@@ -121,14 +123,25 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
   useEffect(() => {
     if (!clientSearchOpen || query.trim().length < 2) return;
     const timer = window.setTimeout(async () => {
+      if (!online) {
+        const search = query.trim().toLowerCase();
+        const digits = search.replace(/\D/g, "").replace(/^0/, "");
+        setMatches([...knownClients.current.values()].filter(person => person.name.toLowerCase().includes(search) || (digits && person.phone.includes(digits))).slice(0, 8));
+        return;
+      }
       try {
         const response = await fetch(`/api/clients?q=${encodeURIComponent(query.trim())}`);
         const data = await response.json();
-        setMatches(data.clients ?? []);
+        const clients: Client[] = data.clients ?? [];
+        for (const person of clients) {
+          knownClients.current.set(person.id, person);
+          if (knownClients.current.size > 50) knownClients.current.delete(knownClients.current.keys().next().value!);
+        }
+        setMatches(clients);
       } catch { setMatches([]); }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [query, clientSearchOpen]);
+  }, [query, clientSearchOpen, online]);
 
   useEffect(() => {
     if (!activeQuoteId || paymentOpen || withdrawing) return;
@@ -311,6 +324,7 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
     <div className="pos-center">
       <div className="pos-heading"><div><h1 className="page-title">{fieldSale ? "Start a delivery" : "New yard sale"}</h1><p className="subtle">Select a customer, add cylinders, and record payment.</p></div><div className="pos-heading-actions"><button className="secondary history-button" onClick={openHistory}><History size={17} /> {fieldSale ? "My deliveries" : "My sales"}</button></div></div>
 
+      {!canApprove && <OfflineActivity accountId={accountId} />}
       {fieldSale && <section className="checkout-recovery card" aria-label="Assigned field stock">
         <div><strong>My field stock</strong><p className="subtle">{handbackReference ? `Final handback recorded · ${handbackReference}. Field sales have ended for this session.` : "Sell from the full cylinders issued to you. Collected shells stay with you until the manager receives them."}</p></div>
         <button type="button" className="secondary" onClick={() => router.refresh()}>Refresh stock</button>
@@ -335,8 +349,8 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
           {client && <button type="button" className="clear-client" onClick={() => void changeClient(null)}>Change</button>}
         </div>
         {clientSearchOpen && <div id="pos-client-picker" className="client-picker card"><div className="picker-search"><Search size={17} aria-hidden="true" /><input autoFocus type="search" autoComplete="off" aria-label="Client name or phone number" value={query} onChange={e => { setMatches([]); setQuery(e.target.value); }} placeholder="Name or phone number" /><button className="icon-button" onClick={() => setClientSearchOpen(false)} aria-label="Close client search"><X size={18} /></button></div>
-          <div className="client-results">{query.trim().length >= 2 && matches.map(match => <button key={match.id} className="client-result" onClick={() => void changeClient(match)}><span className="client-initial">{match.name.slice(0, 1).toUpperCase()}</span><span><strong>{match.name}</strong><small>{match.phone}{match.location ? ` · ${match.location}` : ""}</small></span><span className="client-kind">{match.clientType === "RETAIL" ? "Retail" : "Household"}</span></button>)}{query.trim().length >= 2 && !matches.length && <div className="no-results">No matching clients. Add a new client to continue.</div>}</div>
-          <button className="new-client-action" onClick={() => { setClientSearchOpen(false); setNewClientOpen(true); }}><UserRoundPlus size={18} /> Add new client <span>+ New</span></button>
+          <div className="client-results">{query.trim().length >= 2 && matches.map(match => <button key={match.id} className="client-result" onClick={() => void changeClient(match)}><span className="client-initial">{match.name.slice(0, 1).toUpperCase()}</span><span><strong>{match.name}</strong><small>{match.phone}{match.location ? ` · ${match.location}` : ""}</small></span><span className="client-kind">{match.clientType === "RETAIL" ? "Retail" : "Household"}</span></button>)}{query.trim().length >= 2 && !matches.length && <div className="no-results">{online ? "No matching clients. Add a new client to continue." : "Search for a customer already looked up on this screen, or reconnect."}</div>}</div>
+          <button disabled={!online} className="new-client-action" onClick={() => { setClientSearchOpen(false); setNewClientOpen(true); }}><UserRoundPlus size={18} /> Add new client <span>+ New</span></button>
         </div>}
       </div>
 
@@ -395,7 +409,7 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
         </div>}
         <div className="cart-total"><span>{approved ? "Amount due" : "Total"}</span><strong>{formatMinor(payableMinor)}</strong></div>
         <button className="secondary danger full" disabled={!cart.length || busy || withdrawing} onClick={() => void clearCart()}>Clear order</button>
-        <button className="primary full" disabled={checkoutLocked || !draftReady || !online || !order || busy || withdrawing || (pendingId !== checkedId) || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
+        <button className="primary full" disabled={checkoutLocked || !draftReady || (!online && (!offlineDayId || !!quote || !!pendingId)) || !order || busy || withdrawing || (pendingId !== checkedId) || quote?.status === "PENDING" || quote?.status === "USED"} onClick={() => {
           setCheckoutDiscount(approved);
           setPaymentOpen(true);
         }}>{pendingId ? "Retry interrupted checkout" : "Record payment"}</button>
@@ -426,6 +440,15 @@ export function PosWorkspace({ accountId, checkoutLocked, handbackReference, fie
     {paymentOpen && order && (
       <CheckoutPayment
         accountId={accountId}
+        offlineDayId={offlineDayId}
+        stockAvailable={Object.fromEntries(products.map(product => [product.id, product.fullQty - product.reservedQty]))}
+        onQueued={() => {
+          saveCart(accountId, []);
+          setPaymentOpen(false);
+          setCartOpen(false);
+          setCart([]);
+          setClient(null);
+        }}
         recoveryId={pendingId}
         order={order}
         returnProducts={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg` }))}

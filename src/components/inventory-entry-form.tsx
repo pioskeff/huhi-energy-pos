@@ -4,6 +4,8 @@ import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatMinor, parseKes } from "@/lib/money";
 import { entryLabels } from "@/lib/inventory-labels";
+import { useOnline } from "@/components/connection-notice";
+import { queueOffline } from "@/lib/offline-queue";
 import { createRequestId } from "@/lib/request-id";
 
 type EntryType = keyof typeof entryLabels;
@@ -12,8 +14,9 @@ type Line = { key: number; productId: string; full: string; empty: string; cost:
 
 const emptyLine = (key: number): Line => ({ key, productId: "", full: "0", empty: "0", cost: "", estimated: true });
 
-export function InventoryEntryForm({ products, canAdjust }: { products: Product[]; canAdjust: boolean }) {
+export function InventoryEntryForm({ products, canAdjust, offlineAccountId }: { offlineAccountId?: string; products: Product[]; canAdjust: boolean }) {
   const router = useRouter();
+  const online = useOnline();
   const [type, setType] = useState<EntryType>("PURCHASE");
   const [lines, setLines] = useState<Line[]>([emptyLine(0)]);
   const sequence = useRef(1);
@@ -57,9 +60,20 @@ export function InventoryEntryForm({ products, canAdjust }: { products: Product[
     try {
       const input = JSON.stringify(payload);
       if (attempt.current?.input !== input) attempt.current = { input, id: createRequestId() };
+      const body = JSON.stringify({ ...payload, requestId: attempt.current.id });
+      if (!navigator.onLine) {
+        if (!offlineAccountId) throw new Error("Reconnect to save the inventory entry.");
+        queueOffline(offlineAccountId, "inventory", attempt.current.id, body, entryLabels[type]);
+        setReference("Pending sync on this device");
+        attempt.current = null;
+        setLines([emptyLine(sequence.current++)]);
+        setExtra("");
+        form.reset();
+        return;
+      }
       const response = await fetch("/api/inventory/restock", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, requestId: attempt.current.id }),
+        body,
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.referenceNo) throw new Error(result?.error ?? "Could not save this entry. Retry the same submission.");
@@ -123,9 +137,9 @@ export function InventoryEntryForm({ products, canAdjust }: { products: Product[
         <label className="form-label">{type === "DAMAGED" || type === "ADJUSTMENT" ? "Reason" : "Notes"}
           <input name="notes" maxLength={500} required={type === "DAMAGED" || type === "ADJUSTMENT"} />
         </label>
-        <button className="primary" type="submit">{busy ? "Saving…" : "Save inventory entry"}</button>
+        <button className="primary" type="submit">{busy ? "Saving…" : !online && offlineAccountId ? "Save entry for sync" : "Save inventory entry"}</button>
       </fieldset>
-      {reference && <p role="status">Entry recorded. Reference <strong>{reference}</strong>.</p>}
+      {reference && <p role="status">{reference.startsWith("INV-") ? "Entry recorded. Reference " : ""}<strong>{reference}</strong></p>}
       {error && <p className="error" role="alert">{error}</p>}
     </form>
   );

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { DateFilter } from "@/components/date-filter";
+import { OfflineActivity } from "@/components/offline-activity";
 import { StockCountForm } from "@/components/stock-count-form";
 import { StockCountReview } from "@/components/stock-count-review";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
@@ -47,7 +48,8 @@ export default async function StockCountsPage({ searchParams }: { searchParams: 
         <h1 className="page-title">Stock counts</h1>
         <Link className="secondary" href="/dashboard/inventory">Back to inventory</Link>
       </div>
-      <StockCountForm products={products.map(({ brand, sizeKg, ...counts }) => ({ ...counts, label: `${brand.name} ${sizeKg} kg` }))} />
+      {user.role === "MANAGER" && <OfflineActivity accountId={user.id} />}
+      <StockCountForm offlineAccountId={user.role === "MANAGER" ? user.id : undefined} products={products.map(({ brand, sizeKg, ...counts }) => ({ ...counts, label: `${brand.name} ${sizeKg} kg` }))} />
       <section className="card cash-list">
         <h2>Count history and variances</h2>
         <DateFilter action="/stock-counts" period={scope.period} filters={query} invalid={scope.invalid} keep={["view"]} />

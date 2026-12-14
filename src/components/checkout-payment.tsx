@@ -4,11 +4,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useOnline } from "@/components/connection-notice";
 import { formatMinor, parseKes } from "@/lib/money";
 import { clearCheckoutId, readCheckoutId, saveCheckoutId } from "@/lib/pos-draft";
+import { pendingSaleQuantities, queueOffline } from "@/lib/offline-queue";
 import { createRequestId } from "@/lib/request-id";
 import type { SaleOrder } from "@/lib/sale-order";
 
-export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, paybill, discount, returnProducts, onClose, onComplete, onPending }: {
+export function CheckoutPayment({ accountId, offlineDayId, stockAvailable, onQueued, recoveryId, order, totalMinor, paybill, discount, returnProducts, onClose, onComplete, onPending }: {
   accountId: string;
+  offlineDayId?: string;
+  stockAvailable: Record<string, number>;
+  onQueued: () => void;
   recoveryId: string | null;
   order: SaleOrder;
   totalMinor: number;
@@ -19,9 +23,18 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
   onComplete: (sale: { id: string; receiptNo: string }, requestId: string) => void;
   onPending: (requestId: string, message?: string) => void;
 }) {
-  const [method, setMethod] = useState<"CASH" | "MPESA_PAYBILL">("CASH");
-  const [amount, setAmount] = useState("");
-  const [referenceCode, setReferenceCode] = useState("");
+  const draftKey = "huhi:paybill:" + accountId;
+  const draftOrder = JSON.stringify(order);
+  const [draft] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
+      return saved?.order === draftOrder ? saved as { amount: string; referenceCode: string } : null;
+    } catch { return null; }
+  });
+  const [draftMessage, setDraftMessage] = useState(draft ? "Paybill draft restored. Verify the payment when online." : "");
+  const [method, setMethod] = useState<"CASH" | "MPESA_PAYBILL">(draft ? "MPESA_PAYBILL" : "CASH");
+  const [amount, setAmount] = useState(draft?.amount ?? "");
+  const [referenceCode, setReferenceCode] = useState(draft?.referenceCode ?? "");
   const [source, setSource] = useState<"BUSINESS" | "CUSTOMER">("BUSINESS");
   const [payerPhone, setPayerPhone] = useState("");
   const [notes, setNotes] = useState("");
@@ -70,14 +83,13 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!navigator.onLine || busy || missingStep) return;
+    if (busy || missingStep) return;
     const payment = isPaybill
       ? { method, receivedMinor, referenceCode, source, payerPhone, notes }
       : { method, receivedMinor };
     setBusy(true);
     setError("");
     async function record() {
-      if (!navigator.onLine) return;
       const storedId = readCheckoutId(accountId);
       const knownId = attempt.current?.requestId ?? recoveryId;
       if (storedId && storedId !== knownId) {
@@ -90,6 +102,24 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
         ...(refills ? { emptyReturns: returnMode === "none" ? [] : returned } : {}),
         ...(discount ? { discount: { id: discount.id, version: discount.version } } : {}),
       });
+      if (!navigator.onLine) {
+        if (!offlineDayId || discount || knownId || payment.method !== "CASH") {
+          setError("Reconnect to verify payment or finish this checkout.");
+          return;
+        }
+        const unavailable = pendingSaleQuantities(accountId, offlineDayId);
+        for (const line of order.items) {
+          const quantity = (unavailable.get(line.productId) ?? 0) + line.quantity;
+          if (quantity > (stockAvailable[line.productId] ?? 0)) {
+            setError("This sale exceeds the last synced stock after pending sales. Reconnect to refresh stock.");
+            return;
+          }
+          unavailable.set(line.productId, quantity);
+        }
+        queueOffline(accountId, "sale", requestId, JSON.stringify({ ...JSON.parse(body), offlineDayId }), "Cash sale · " + formatMinor(totalMinor));
+        onQueued();
+        return;
+      }
       attempt.current = { requestId, body };
       const saved = saveCheckoutId(accountId, requestId);
       try {
@@ -101,6 +131,7 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
         });
         const result = await response.json();
         if (response.ok && result.sale) {
+          try { sessionStorage.removeItem(draftKey); } catch { /* Checkout already succeeded. */ }
           onComplete(result.sale, requestId);
           return;
         }
@@ -223,12 +254,21 @@ export function CheckoutPayment({ accountId, recoveryId, order, totalMinor, payb
         </fieldset>
         </div>
         <div className="checkout-dialog-actions">
-          {!online && <p role="status" className="connection-notice">You’re offline. Reconnect to submit this checkout.</p>}
+          {!online && <p role="status" className="connection-notice">{isPaybill ? "Reconnect to verify and record Paybill." : "Cash sales saved offline are pending until the server confirms them."}</p>}
           {error && <p className="error" role="alert">{error}</p>}
+          {draftMessage && <p role="status">{draftMessage}</p>}
+          {!online && isPaybill && offlineDayId && !retryOnly && <button className="secondary" type="button"
+            disabled={!referenceCode.trim() || !validAmount}
+            onClick={() => {
+              try {
+                sessionStorage.setItem(draftKey, JSON.stringify({ order: draftOrder, referenceCode: referenceCode.trim(), amount }));
+                setDraftMessage("Paybill draft saved in this tab. Reopen payment for this order when online and verify it before completing the sale.");
+              } catch { setError("Could not save the Paybill draft in this tab. Keep the checkout open."); }
+            }}>Save Paybill draft</button>}
           {online && missingStep && !busy && !retryOnly && <p className="subtle" role="status">{missingStep}</p>}
           <button type="button" className="secondary" onClick={onClose} disabled={busy || retryOnly}>Back</button>
-          <button type="submit" className="primary" disabled={!online || busy || Boolean(missingStep)}>
-            {busy ? "Recording…" : retryOnly ? "Retry checkout" : "Complete sale"}
+          <button type="submit" className="primary" disabled={(!online && (!offlineDayId || isPaybill || !!discount || retryOnly)) || busy || Boolean(missingStep)}>
+            {busy ? "Recording…" : retryOnly ? "Retry checkout" : online ? "Complete sale" : "Save cash sale for sync"}
           </button>
         </div>
       </form>

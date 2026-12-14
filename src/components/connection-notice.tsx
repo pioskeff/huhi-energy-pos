@@ -17,5 +17,5 @@ export function useOnline() {
 
 export function ConnectionNotice() {
   const online = useOnline();
-  return <div role="status">{!online && <p className="connection-notice">You’re offline. Reconnect to record sales or get updated stock.</p>}</div>;
+  return <div role="status">{!online && <p className="connection-notice">You’re offline. Stock may be out of date. Supported forms can save records for sync.</p>}</div>;
 }

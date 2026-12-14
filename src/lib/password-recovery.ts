@@ -45,11 +45,14 @@ export function recoveryRequestIsJson(request: Request) {
 }
 
 type IssueOutcome = "sent" | "limited" | "missing" | "forbidden" | "unavailable" | "failed";
-export async function issuePasswordReset(target: { email: string } | { workerId: string; issuerId: string }): Promise<IssueOutcome> {
+export async function issuePasswordReset(target: { email: string } | { workerId: string; issuerId: string } | { staffId: string; ownerId: string }): Promise<IssueOutcome> {
   const mail = recoveryMailSettings();
   if (!mail) return "unavailable";
   const assisted = "workerId" in target;
-  const where: Prisma.UserWhereInput = assisted ? { id: target.workerId, role: "WORKER" } : { email: target.email };
+  const ownerSetup = "staffId" in target;
+  const issuerId = ownerSetup ? target.ownerId : assisted ? target.issuerId : null;
+  const where: Prisma.UserWhereInput = ownerSetup ? { id: target.staffId, role: { in: ["WORKER", "MANAGER"] } }
+    : assisted ? { id: target.workerId, role: "WORKER" } : { email: target.email };
   const user = await db.user.findFirst({ where: { ...where, isActive: true }, select: { id: true, email: true, sessionVersion: true } });
   if (!user) return "missing";
   if (!await allowRecovery("account", user.id, 3)) return "limited";
@@ -59,15 +62,15 @@ export async function issuePasswordReset(target: { email: string } | { workerId:
   const now = new Date();
   const expiresAt = new Date(now.getTime() + lifetimeMinutes * 60_000);
   const issued = await writeTransaction(async tx => {
-    if (assisted) {
+    if (issuerId) {
       const grant = await tx.user.findFirst({
-        where: { id: target.issuerId, isActive: true, OR: [{ role: "BOSS" }, { canSendStaffResets: true }] },
+        where: { id: issuerId, isActive: true, OR: ownerSetup ? [{ role: "BOSS" }] : [{ role: "BOSS" }, { canSendStaffResets: true }] },
         select: { id: true },
       });
       if (!grant) return false;
     }
     await tx.passwordReset.create({ data: {
-      tokenHash, expiresAt, userId: user.id, version: user.sessionVersion, issuedById: assisted ? target.issuerId : null,
+      tokenHash, expiresAt, userId: user.id, version: user.sessionVersion, issuedById: issuerId,
     } });
     // Keep recovery metadata for 90 days and discard expired rate windows.
     await tx.passwordReset.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 90 * 24 * hour) } } });
@@ -82,7 +85,7 @@ export async function issuePasswordReset(target: { email: string } | { workerId:
     method: "POST",
     headers: { Authorization: `Bearer ${mail.apiKey}`, "Content-Type": "application/json", "Idempotency-Key": `huhi-recovery/${tokenHash}` },
     body: JSON.stringify({
-      from: mail.sender, to: [user.email], subject: "Reset your HUHI Energy POS password",
+      from: mail.sender, to: [user.email], subject: ownerSetup ? "Set up your HUHI Energy POS password" : "Reset your HUHI Energy POS password",
       text: `Open this link to reset your HUHI Energy POS password:\n\n${link.href}\n\nThis link expires in ${lifetimeMinutes} minutes. If you did not expect a password reset, you can ignore this email.`,
     }),
     signal: AbortSignal.timeout(8000),

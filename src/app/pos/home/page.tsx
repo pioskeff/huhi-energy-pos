@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OfflineActivity } from "@/components/offline-activity";
 import { redirect } from "next/navigation";
 import { AndroidInstall } from "@/components/android-install";
 import { DashboardTasks, MetricCards } from "@/components/dashboard-metrics";
@@ -43,6 +44,7 @@ export default async function WorkerDashboardPage({ searchParams }: { searchPara
   return <main className="shell">
     <WorkerHeader name={worker.name} active="/pos/home" />
     <section className="content dashboard-content phase7-dashboard">
+      <OfflineActivity accountId={worker.id} />
       <div className="page-title-row"><div><h1 className="page-title">Worker dashboard</h1>
         <p className="subtle">{period.start}{period.end !== period.start && ` to ${period.end}`} · Africa/Nairobi</p>
       </div><Link className="primary phase7-action" href="/pos">New sale</Link></div>

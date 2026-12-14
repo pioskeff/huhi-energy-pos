@@ -26,6 +26,8 @@ const schema = z.object({
 export async function POST(request: Request) {
   const operator = await requireInventoryOperator();
   if (!operator) return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  const account = request.headers.get("X-Offline-Account");
+  if (account && account !== operator.id) return NextResponse.json({ error: "Sign in with the account that created this record." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the inventory entry and quantities." }, { status: 400 });
   const { requestId, type, party, notes, externalReference, extraCostMinor, lines } = parsed.data;

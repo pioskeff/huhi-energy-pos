@@ -9,6 +9,7 @@ import { FieldStockReturns, fieldReturnSelect } from "@/components/field-stock-r
 import { FieldStockIssueForm } from "@/components/field-stock-issue-form";
 import { OperationsCashForm } from "@/components/operations-cash-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
+import { OfflineActivity } from "@/components/offline-activity";
 import { StockCountForm } from "@/components/stock-count-form";
 import { WorkerHeader } from "@/components/worker-header";
 import { WorkspaceHeader } from "@/components/workspace-header";
@@ -99,6 +100,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     <main className="shell">
       {owner ? <BossHeader name={user.name} active="operations" /> : manager ? <WorkspaceHeader name={user.name} active="/operations" manager /> : <WorkerHeader name={user.name} active="/operations" />}
       <div className="content cash-workspace">
+      {!owner && <OfflineActivity accountId={user.id} />}
       <div className="page-title-row"><h1 className="page-title">Daily operations</h1>{!manager && <Link className="secondary" href={owner ? "/dashboard" : "/pos/home"}>Back to workspace</Link>}</div>
       <section className="card cash-list">
         <h2>{active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>

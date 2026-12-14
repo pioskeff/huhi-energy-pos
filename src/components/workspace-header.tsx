@@ -35,6 +35,7 @@ const ownerGroups = [
     { href: "/dashboard/expenses", label: "Expenses", icon: Banknote },
     { href: "/dashboard/reports", label: "Reports", icon: ChartNoAxesCombined },
     { href: "/dashboard/settings", label: "Settings", icon: Settings },
+    { href: "/dashboard/staff", label: "Staff", icon: UsersRound },
   ] },
 ] satisfies { title: string; links: Destination[] }[];
 

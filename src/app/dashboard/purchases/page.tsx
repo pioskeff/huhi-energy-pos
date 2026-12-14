@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { BossHeader } from "@/components/boss-header";
 import { DateFilter } from "@/components/date-filter";
 import { WorkspaceHeader } from "@/components/workspace-header";
+import { OfflineActivity } from "@/components/offline-activity";
 import { InventoryEntryForm } from "@/components/inventory-entry-form";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { requireInventoryOperator } from "@/lib/auth";
@@ -39,7 +40,8 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
       <section className="content cash-workspace">
         <div className="page-title-row"><h1 className="page-title">Purchases and stock entries</h1><Link className="secondary" href="/dashboard/inventory">Back to inventory</Link></div>
         <div className="cash-layout">
-          <InventoryEntryForm canAdjust={owner} products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
+          {!owner && <OfflineActivity accountId={operator.id} />}
+          <InventoryEntryForm offlineAccountId={owner ? undefined : operator.id} canAdjust={owner} products={products.map(({ brand, sizeKg, ...product }) => ({ ...product, label: `${brand.name} ${sizeKg} kg` }))} />
           <section className="card cash-list">
             <h2>Entry history</h2>
             <DateFilter action="/dashboard/purchases" period={scope.period} filters={filters} invalid={scope.invalid} />

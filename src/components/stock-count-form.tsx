@@ -2,12 +2,15 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useOnline } from "@/components/connection-notice";
+import { queueOffline } from "@/lib/offline-queue";
 import { createRequestId } from "@/lib/request-id";
 
-export function StockCountForm({ products, operation }: { products: {
+export function StockCountForm({ products, operation, offlineAccountId }: { offlineAccountId?: string; products: {
   id: string; label: string; fullQty: number; emptyQty: number; stockVersion: number;
 }[]; operation?: { action: "OPEN" } | { action: "CLOSE"; dayId: string } }) {
   const router = useRouter();
+  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -32,9 +35,18 @@ export function StockCountForm({ products, operation }: { products: {
     try {
       const input = JSON.stringify(payload);
       if (attempt.current?.input !== input) attempt.current = { input, id: createRequestId() };
+      const body = JSON.stringify({ ...payload, requestId: attempt.current.id });
+      if (!navigator.onLine) {
+        if (!offlineAccountId || operation) throw new Error("Reconnect to start or end the day.");
+        queueOffline(offlineAccountId, "count", attempt.current.id, body, "Physical stock count");
+        setMessage("Count saved on this device. Pending sync.");
+        attempt.current = null;
+        form.reset();
+        return;
+      }
       const response = await fetch(operation ? "/api/operations" : "/api/inventory/stock-take", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, requestId: attempt.current.id }),
+        body,
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || (operation ? !data?.id : !data?.stockTake)) throw new Error(data?.error ?? "Could not save the count. Retry the same submission.");
@@ -75,7 +87,7 @@ export function StockCountForm({ products, operation }: { products: {
           <input name="exceptionNote" maxLength={500} placeholder="Explain unresolved discrepancies or payment checks if applicable" />
           <span className="subtle">By closing with a note, you authorize closing the day and leave those issues open for review.</span>
         </label>}
-        <button type="submit" className="primary">{busy ? "Saving…" : operation ? title : "Submit count"}</button>
+        <button type="submit" className="primary">{busy ? "Saving…" : operation ? title : !online && offlineAccountId ? "Save count for sync" : "Submit count"}</button>
       </fieldset>
       {!products.length && <p className="subtle">Add an active SKU before submitting a count.</p>}
       {message && <p role="status">{message}</p>}

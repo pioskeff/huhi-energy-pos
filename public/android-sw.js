@@ -16,7 +16,7 @@ const offlinePage = `<!doctype html>
   <main>
     <strong>HUHI Energy POS</strong>
     <h1>Connection lost</h1>
-    <p>Connect to Wi-Fi or mobile data to use the POS.</p>
+    <p>Connect to Wi-Fi or mobile data to open this screen. If you left a POS screen open, return to that tab to continue supported offline work.</p>
     <a href="/">Reconnect to HUHI POS</a>
   </main>
 </body>

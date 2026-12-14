@@ -760,6 +760,57 @@ async function release(t) {
     assert.match(await countHistory.text(), new RegExp(stockTake.auditCode));
   });
 
+  await t.test("only Owner can add, edit, deactivate and reactivate staff", async () => {
+    const path = "/api/staff";
+    const employee = { action: "create", name: "Release Employee", email: "NEW@release.example", phone: "0711000100", role: "MANAGER", password: fakePassword };
+    await request(path, { as: "manager", status: 403, body: employee });
+    await request("/dashboard/staff", { as: "worker", status: 307, raw: true });
+    await request(path, { as: "owner", status: 400, body: { ...employee, role: "BOSS" } });
+    const { id } = await request(path, { as: "owner", status: 201, body: employee });
+    const account = await db.user.findUniqueOrThrow({ where: { id } });
+    assert.equal(account.email, "new@release.example");
+    assert.equal(account.phone, "254711000100");
+    assert.equal(account.role, "MANAGER");
+    await request(path, { as: "owner", status: 409, body: employee });
+    const signedIn = await request("/api/auth/login", { status: 200, raw: true, body: { identifier: account.email, password: fakePassword } });
+    cookie.newStaff = signedIn.headers.get("set-cookie").split(";")[0];
+    await request(path, { as: "owner", body: { action: "edit", id, name: "Updated Employee", email: account.email, phone: account.phone } });
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id } })).name, "Updated Employee");
+    await request(path, { as: "owner", body: { action: "active", id, active: false } });
+    await request("/operations", { as: "newStaff", status: 307, raw: true });
+    await request("/api/auth/login", { status: 401, body: { identifier: account.email, password: fakePassword } });
+    await request(path, { as: "owner", body: { action: "active", id, active: true } });
+    await request("/operations", { as: "newStaff", status: 307, raw: true });
+    await request(path, { as: "manager", status: 403, body: { action: "invite", id } });
+    await request(path, { as: "owner", body: { action: "invite", id } });
+    const invite = (await mailCount(3)).at(-1);
+    assert.deepEqual(invite.to, [account.email]);
+    const link = new URL(invite.text.match(/https:\/\/[^\s]+/)[0]);
+    const password = "Release-employee-set-password!";
+    await request("/api/auth/reset", { body: { token: link.hash.slice(1), password } });
+    await request("/api/auth/login", { status: 200, body: { identifier: account.email, password } });
+  });
+
+  await t.test("offline cash sale stays in its original day and retries once", async () => {
+    const product = await db.gasProduct.findFirstOrThrow({
+      where: { fullQty: { gt: 0 }, brand: { name: "Manager inventory test" }, sizeKg: 6 },
+    });
+    const client = await db.client.findFirstOrThrow();
+    const body = {
+      requestId: randomUUID(), clientId: client.id, offlineDayId: nextDay.id,
+      items: [{ productId: product.id, quantity: 1, itemType: "OUTRIGHT_PURCHASE", expectedUnitPrice: product.outrightPrice }],
+      payment: { method: "CASH", receivedMinor: product.outrightPrice * 100 },
+    };
+    const route = "/api/sales/checkout";
+    await request(route, { as: "manager", status: 409, body: { ...body, offlineDayId: "previous-session" } });
+    const created = await request(route, { as: "manager", status: 201, body });
+    assert.deepEqual(await request(route, { as: "manager", body }), created);
+    const sale = await db.sale.findUniqueOrThrow({ where: { id: created.sale.id } });
+    assert.equal(sale.businessDayId, nextDay.id);
+    const stock = await db.gasProduct.findUniqueOrThrow({ where: { id: product.id } });
+    assert.equal(stock.fullQty, product.fullQty - 1);
+  });
+
   await t.test("PostgreSQL migration replay preserves existing rows and settings", async () => {
     const existing = await Promise.all([
       db.sale.count(), db.stockMovement.count(), db.cashDeposit.count(),

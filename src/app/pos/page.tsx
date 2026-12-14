@@ -64,6 +64,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     <PosWorkspace
       key={session.id}
       accountId={session.id}
+      offlineDayId={session.role === "BOSS" ? undefined : day?.id}
       checkoutLocked={fieldSale && (!day || !!handback)}
       handbackReference={handback?.referenceNo}
       products={catalogue}

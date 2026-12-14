@@ -13,6 +13,7 @@ import { activeBusinessDay } from "@/lib/active-business-day";
 
 const checkoutSchema = orderSchema.extend({
   requestId: z.uuid(),
+  offlineDayId: z.string().min(1).max(100).optional(),
   emptyReturns: z.array(z.object({
     productId: z.string().min(1).max(100), quantity: z.number().int().positive().max(4950),
   })).max(50).optional(),
@@ -60,8 +61,9 @@ export async function POST(request: Request) {
   }
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the customer, order items, and payment details." }, { status: 400 });
-  const { requestId, clientId, items, payment, discount, emptyReturns } = parsed.data;
-  const requestHash = requestFingerprint({ clientId, items, payment, ...(discount ? { discount } : {}), ...(emptyReturns ? { emptyReturns } : {}) });
+  const { requestId, clientId, items, payment, discount, emptyReturns, offlineDayId } = parsed.data;
+  if (offlineDayId && payment.method !== "CASH") return NextResponse.json({ error: "Paybill verification requires an online checkout." }, { status: 400 });
+  const requestHash = requestFingerprint({ clientId, items, payment, ...(offlineDayId ? { offlineDayId } : {}), ...(discount ? { discount } : {}), ...(emptyReturns ? { emptyReturns } : {}) });
 
   async function previousSale() {
     const saved = await db.salePayment.findUnique({
@@ -92,6 +94,7 @@ export async function POST(request: Request) {
         where: { id: { in: returns.map(line => line.productId) }, brand: { isActive: true } },
       }) !== returns.length) throw new Error("PRODUCT_NOT_FOUND");
       const day = await activeBusinessDay(tx);
+      if (offlineDayId && day?.id !== offlineDayId) throw new Error("OFFLINE_DAY_CHANGED");
       const fieldDay = session.role === "WORKER" ? day : null;
       if (session.role === "WORKER" && !fieldDay) throw new Error("DAY_NOT_OPEN");
       if (fieldDay && await tx.fieldStockReturn.findUnique({
@@ -207,6 +210,7 @@ export async function POST(request: Request) {
     const orderIssue = saleOrderError(message);
     if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
     if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
+    if (message === "OFFLINE_DAY_CHANGED") return NextResponse.json({ error: "The yard session changed before this sale synced. Reconcile the cash and stock with the manager." }, { status: 409 });
     if (message === "DAY_NOT_OPEN") return NextResponse.json({ error: "Waiting for the manager to open the day." }, { status: 409 });
     if (message === "FIELD_ALREADY_RETURNED") return NextResponse.json({ error: "Your final stock handback is already recorded for this session." }, { status: 409 });
     if (message === "INSUFFICIENT_FIELD_STOCK") return NextResponse.json({ error: "This order exceeds your assigned field stock. Ask the manager for a top-up." }, { status: 409 });
