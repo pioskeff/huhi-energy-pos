@@ -33,20 +33,21 @@ export async function POST(request: Request) {
   if (previous) return NextResponse.json({ quote: previous });
   try {
     const result = await writeTransaction(async tx => {
+      const { client, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
+      const weightKg = lines.reduce((sum, line) => sum + line.quantity * line.sizeKg, 0);
       if (user.role !== "BOSS") {
-        const { discountMinimumCylinders: minimum } = await tx.businessSettings.findUniqueOrThrow({
-          where: { id: BUSINESS_SETTINGS_ID }, select: { discountMinimumCylinders: true },
+        const { discountMinimumKg: minimum } = await tx.businessSettings.findUniqueOrThrow({
+          where: { id: BUSINESS_SETTINGS_ID }, select: { discountMinimumKg: true },
         });
-        if (minimum !== null && items.reduce((count, item) => count + item.quantity, 0) < minimum) {
+        if (minimum !== null && weightKg < minimum) {
           return { minimum };
         }
       }
-      const { client, lines, subtotalMinor, orderHash } = await loadSaleOrder(tx, { clientId, items });
       const direct = ownerRateMinor === undefined ? null : calculateDiscount(lines, ownerRateMinor);
       const quote = await tx.discountRequest.create({
         data: {
           submissionId, submissionHash, reason, workerId: user.id, clientId, clientName: client.name,
-          subtotalMinor, orderHash, weightKg: lines.reduce((sum, line) => sum + line.quantity * line.sizeKg, 0),
+          subtotalMinor, orderHash, weightKg,
           lines: lines.map(({ productId, itemType, quantity, expectedUnitPrice, brandName, sizeKg }) => ({
             productId, itemType, quantity, expectedUnitPrice, brandName, sizeKg,
           })),
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
       return { quote };
     });
     if (!result.quote) {
-      return NextResponse.json({ error: `Discount requests require at least ${result.minimum} cylinders per order.` }, { status: 400 });
+      return NextResponse.json({ error: `Discount requests require at least ${result.minimum} kg per order.` }, { status: 400 });
     }
     return NextResponse.json({ quote: result.quote }, { status: 201 });
   } catch (error) {

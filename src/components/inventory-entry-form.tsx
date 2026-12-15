@@ -14,7 +14,7 @@ type Line = { key: number; productId: string; full: string; empty: string; cost:
 
 const emptyLine = (key: number): Line => ({ key, productId: "", full: "0", empty: "0", cost: "", estimated: true });
 
-export function InventoryEntryForm({ products, canAdjust, offlineAccountId }: { offlineAccountId?: string; products: Product[]; canAdjust: boolean }) {
+export function InventoryEntryForm({ products, canAdjust, offlineAccountId, dayId }: { dayId?: string; offlineAccountId?: string; products: Product[]; canAdjust: boolean }) {
   const router = useRouter();
   const online = useOnline();
   const [type, setType] = useState<EntryType>("PURCHASE");
@@ -41,7 +41,7 @@ export function InventoryEntryForm({ products, canAdjust, offlineAccountId }: { 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !products.length) return;
+    if (busy || !products.length || !dayId) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     if (price === null || lines.some(line => buying && Number(line.full) > 0 && parseKes(line.cost) === null)) {
@@ -63,7 +63,7 @@ export function InventoryEntryForm({ products, canAdjust, offlineAccountId }: { 
       const body = JSON.stringify({ ...payload, requestId: attempt.current.id });
       if (!navigator.onLine) {
         if (!offlineAccountId) throw new Error("Reconnect to save the inventory entry.");
-        queueOffline(offlineAccountId, "inventory", attempt.current.id, body, entryLabels[type]);
+        queueOffline(offlineAccountId, "inventory", attempt.current.id, JSON.stringify({ ...payload, requestId: attempt.current.id, offlineDayId: dayId }), entryLabels[type]);
         setReference("Pending sync on this device");
         attempt.current = null;
         setLines([emptyLine(sequence.current++)]);
@@ -94,7 +94,7 @@ export function InventoryEntryForm({ products, canAdjust, offlineAccountId }: { 
   return (
     <form className="card cash-form" onSubmit={submit}>
       <h2>Record an inventory entry</h2>
-      <fieldset className="payment-entry" disabled={busy || !products.length}>
+      <fieldset className="payment-entry" disabled={busy || !products.length || !dayId}>
         <label className="form-label">Entry type<select value={type} onChange={event => {
           setType(event.target.value as EntryType);
           setLines([emptyLine(sequence.current++)]);

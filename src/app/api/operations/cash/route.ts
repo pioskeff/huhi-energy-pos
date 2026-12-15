@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { nairobiDateCode } from "@/lib/business-time";
 import { MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { db, writeTransaction } from "@/lib/db";
@@ -27,7 +28,8 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Check the cash amounts, reference and notes." }, { status: 400 });
   const { requestId, ...input } = parsed.data;
-  if (actor.role !== "BOSS" && (input.workerId !== actor.id || input.action === "OUTFLOW")) {
+  const ownFieldExpense = actor.role === "WORKER" && input.action === "OUTFLOW" && input.kind === "EXPENSE" && input.workerId === actor.id;
+  if (actor.role !== "BOSS" && (input.workerId !== actor.id || (input.action === "OUTFLOW" && !ownFieldExpense))) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
   const requestHash = requestFingerprint(input);
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
   if (previous) return previous;
   try {
     await writeTransaction(async tx => {
-      const lock = await tx.businessDay.updateMany({ where: { id: input.dayId, activeYard: MAIN_YARD }, data: { activeYard: MAIN_YARD } });
+      const lock = await tx.businessDay.updateMany({ where: { id: input.dayId, activeYard: MAIN_YARD, ...(ownFieldExpense ? { dayKey: nairobiDateCode() } : {}) }, data: { activeYard: MAIN_YARD } });
       if (!lock.count) throw new Error("DAY_CLOSED");
       if (!await tx.user.findUnique({ where: { id: input.workerId }, select: { id: true } })) throw new Error("CASHIER_NOT_FOUND");
       const { outstandingMinor } = await workerCashTotals(input.workerId, tx);
@@ -84,7 +86,7 @@ export async function POST(request: Request) {
     const retry = await replay();
     if (retry) return retry;
     const messages: Record<string, string> = {
-      DAY_CLOSED: "The business day has closed. Reload operations.",
+      DAY_CLOSED: ownFieldExpense ? "Open today’s yard session before recording a field expense." : "The business day has closed. Reload operations.",
       CASHIER_NOT_FOUND: "This cashier account could not be found.",
       CASH_CHANGED: "The expected cash changed. Reload and recount.",
       CASH_NOTE: "Enter an explanation for the discrepancy or the cash count recorded on another cashier’s behalf.",

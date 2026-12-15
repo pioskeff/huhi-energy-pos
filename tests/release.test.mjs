@@ -196,7 +196,8 @@ async function release(t) {
     const workerPos = await request("/pos", { as: "worker", raw: true });
     assert.match(await workerPos.text(), /Waiting for the manager to open the day/);
     const beforeOpening = checkout([line(six, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 1000000 });
-    await request("/api/sales/checkout", { as: "worker", body: beforeOpening, status: 409 });
+    for (const as of ["worker", "manager", "owner"]) await request("/api/sales/checkout", { as, body: beforeOpening, status: 409 });
+    for (const as of ["manager", "owner"]) await request("/api/inventory/restock", { as, status: 409, body: { requestId: randomUUID(), type: "PURCHASE", party: "Early vendor", notes: "", externalReference: "EARLY-STOCK", lines: [{ productId: six.id, fullQuantity: 1, emptyQuantity: 0 }] } });
     await request("/api/operations", { as: "worker", body: opening, status: 403 });
     day = await request("/api/operations", { as: "manager", body: opening, status: 201 });
     assert.deepEqual(await request("/api/operations", { as: "manager", body: opening }), day);
@@ -232,10 +233,11 @@ async function release(t) {
   await t.test("mixed-weight discount, cash tender, ownership, replay and recorded costs", async () => {
     const items = [line(six, "REFILL_SWAP", 2), line(thirteen, "OUTRIGHT_PURCHASE")];
     const quoteInput = { submissionId: randomUUID(), clientId: client.id, items, reason: "Release mixed order" };
-    const { id: settingsId, ...settings } = await db.businessSettings.findFirstOrThrow();
+    const { id: settingsId, discountMinimumCylinders, ...settings } = await db.businessSettings.findFirstOrThrow();
+    assert.equal(discountMinimumCylinders, null);
     assert.ok(settingsId);
     const { settings: discountSettings } = await request("/api/settings", { as: "owner", method: "PUT",
-      body: { ...settings, discountMinimumCylinders: 3 },
+      body: { ...settings, discountMinimumKg: 25 },
     });
     await request("/api/discounts", { as: "worker", status: 400,
       body: { ...quoteInput, submissionId: randomUUID(), items: [line(six, "REFILL_SWAP", 2)] },
@@ -246,10 +248,10 @@ async function release(t) {
     const workerPos = await request(`/pos?discount=${quote.id}`, { as: "worker", raw: true });
     assert.ok((await workerPos.text()).includes("Awaiting owner approval"));
     const { settings: raisedMinimum } = await request("/api/settings", { as: "owner", method: "PUT",
-      body: { ...discountSettings, discountMinimumCylinders: 4 },
+      body: { ...discountSettings, discountMinimumKg: 26 },
     });
     assert.equal((await request("/api/discounts", { as: "worker", body: quoteInput })).quote.id, quote.id);
-    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumCylinders: null } });
+    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumKg: null } });
     const decision = `/api/discounts/${quote.id}/decision`;
     const choice = { status: "APPROVED", version: quote.version, rateMinor: 1000, note: "" };
     await request(decision, { as: "worker", body: choice, status: 403 });
@@ -422,6 +424,12 @@ async function release(t) {
     await request("/api/operations", { as: "manager", body: close, status: 201 });
     const closed = await db.businessDay.findUniqueOrThrow({ where: { id: day.id }, include: { cashVariances: true, opening: { include: { items: true } }, closing: { include: { items: true } } } });
     assert.equal(closed.activeYard, null);
+    for (const as of ["worker", "manager", "owner"]) {
+      const current = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
+      await request("/api/sales/checkout", { as, status: 409,
+        body: checkout([line(current, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: current.outrightPrice * 100 }),
+      });
+    }
     const movements = await db.stockMovement.groupBy({
       where: { businessDayId: day.id }, by: ["productId"], _sum: { fullDelta: true, emptyDelta: true },
     });
@@ -634,11 +642,12 @@ async function release(t) {
     assert.match(await managerPos.text(), /New yard sale/);
     const items = [line(yard, "REFILL_SWAP")];
     const requestBody = { submissionId: randomUUID(), clientId: client.id, items, reason: "Yard customer discount" };
-    const { id: settingsId, ...settings } = await db.businessSettings.findFirstOrThrow();
+    const { id: settingsId, discountMinimumCylinders, ...settings } = await db.businessSettings.findFirstOrThrow();
+    assert.equal(discountMinimumCylinders, null);
     assert.equal(settingsId, 1);
-    const { settings: raisedMinimum } = await request("/api/settings", { as: "owner", method: "PUT", body: { ...settings, discountMinimumCylinders: 2 } });
+    const { settings: raisedMinimum } = await request("/api/settings", { as: "owner", method: "PUT", body: { ...settings, discountMinimumKg: 7 } });
     await request("/api/discounts", { as: "manager", body: requestBody, status: 400 });
-    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumCylinders: null } });
+    await request("/api/settings", { as: "owner", method: "PUT", body: { ...raisedMinimum, discountMinimumKg: null } });
     await request("/api/discounts", { as: "manager", status: 403, body: { ...requestBody, ownerRateMinor: 1000 } });
     const { quote } = await request("/api/discounts", { as: "manager", status: 201, body: requestBody });
     assert.equal(quote.status, "PENDING");
@@ -809,6 +818,52 @@ async function release(t) {
     assert.equal(sale.businessDayId, nextDay.id);
     const stock = await db.gasProduct.findUniqueOrThrow({ where: { id: product.id } });
     assert.equal(stock.fullQty, product.fullQty - 1);
+  });
+
+  await t.test("previous day recovery blocks new work and preserves offline records for review", async () => {
+    const saved = await db.businessDay.findUniqueOrThrow({ where: { id: nextDay.id } });
+    await db.businessDay.update({ where: { id: nextDay.id }, data: { dayKey: "20000101" } });
+    try {
+      const status = await request("/operations", { as: "manager", raw: true });
+      assert.match(await status.text(), /Previous day still open/);
+      const currentSix = await db.gasProduct.findUniqueOrThrow({ where: { id: six.id } });
+      const order = checkout([line(currentSix, "OUTRIGHT_PURCHASE")], { method: "CASH", receivedMinor: 290000 });
+      for (const as of ["worker", "manager", "owner"]) {
+        assert.match((await request("/api/sales/checkout", { as, status: 409, body: order })).error, /Previous day still open/);
+      }
+      await request("/api/sales/checkout", { as: "worker", status: 409, body: { ...order, offlineDayId: nextDay.id } });
+      assert.match((await issueStock(nextDay.id, worker.id, [{ productId: six.id, quantity: 1 }], 409)).error, /Previous day still open/);
+      const delivery = { requestId: randomUUID(), type: "PURCHASE", party: "Overnight supplier", notes: "", externalReference: "OVERNIGHT", lines: [{ productId: six.id, fullQuantity: 1, emptyQuantity: 0 }] };
+      assert.match((await request("/api/inventory/restock", { as: "manager", status: 409, body: delivery })).error, /Previous day still open/);
+      assert.match((await request("/api/inventory/restock", { as: "manager", status: 409, body: { ...delivery, offlineDayId: "closed-session" } })).error, /original inventory session/);
+    } finally {
+      await db.businessDay.update({ where: { id: nextDay.id }, data: { dayKey: saved.dayKey } });
+    }
+  });
+
+  await t.test("worker field expense and multiple deposits save a single confirmed zero count", async () => {
+    const cash = await db.salePayment.aggregate({
+      where: { sale: { workerId: worker.id, paymentMethod: "CASH", status: "COMPLETED" } }, _sum: { amountMinor: true },
+    });
+    const deposits = await db.cashDeposit.aggregate({ where: { workerId: worker.id, status: { not: "VOIDED" } }, _sum: { amountMinor: true } });
+    const outflows = await db.cashOutflow.aggregate({ where: { workerId: worker.id }, _sum: { amountMinor: true } });
+    const balance = (cash._sum.amountMinor ?? 0) - (deposits._sum.amountMinor ?? 0) - (outflows._sum.amountMinor ?? 0);
+    assert.ok(balance > 200);
+    const expense = { requestId: randomUUID(), action: "OUTFLOW", dayId: nextDay.id, workerId: worker.id, amountMinor: 100, kind: "EXPENSE", note: "Field transport", externalReference: "FIELD-EXP-1" };
+    await request("/api/operations/cash", { as: "worker", status: 403, body: { ...expense, workerId: other.id } });
+    await request("/api/operations/cash", { as: "worker", status: 409, body: { ...expense, amountMinor: balance + 1 } });
+    await request("/api/operations/cash", { as: "worker", status: 201, body: expense });
+    await request("/api/operations/cash", { as: "worker", body: expense });
+    assert.equal((await db.cashOutflow.findUniqueOrThrow({ where: { requestId: expense.requestId } })).approvedById, worker.id);
+    const deposit = { destination, depositedAt: new Date(Date.now() + 10_800_000).toISOString().slice(0, 16), notes: "", noPhysicalCash: true };
+    const part = await request("/api/cash-deposits", { as: "worker", status: 201, body: { ...deposit, requestId: randomUUID(), amountMinor: 50, referenceCode: "FIELDDEP01" } });
+    assert.equal(part.zeroCountSaved, false);
+    const final = { ...deposit, requestId: randomUUID(), amountMinor: balance - 150, referenceCode: "FIELDDEP02" };
+    const result = await request("/api/cash-deposits", { as: "worker", status: 201, body: final });
+    assert.equal(result.zeroCountSaved, true);
+    assert.deepEqual(await request("/api/cash-deposits", { as: "worker", body: final }), result);
+    const count = await db.dayCashCount.findUniqueOrThrow({ where: { requestId: final.requestId } });
+    assert.deepEqual([count.dayId, count.actualMinor, count.expectedMinor], [nextDay.id, 0, 0]);
   });
 
   await t.test("PostgreSQL migration replay preserves existing rows and settings", async () => {

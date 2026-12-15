@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { BusinessSettingsFormValues } from "@/lib/business-settings";
-import { MAX_DISCOUNT_MINIMUM_CYLINDERS } from "@/lib/business-settings";
+import { MAX_DISCOUNT_MINIMUM_KG } from "@/lib/business-settings";
 
 const fields = [
   { name: "businessName", label: "Business name", maxLength: 120 },
@@ -62,10 +62,10 @@ export function BusinessSettingsForm({ initial }: { initial: BusinessSettingsFor
           />
         </label>
       ))}
-      <label className="form-label">Minimum cylinders per worker discount request
-        <input type="number" inputMode="numeric" min={1} max={MAX_DISCOUNT_MINIMUM_CYLINDERS} step={1}
-          value={settings.discountMinimumCylinders ?? ""} disabled={busy} onChange={event => {
-            setSettings({ ...settings, discountMinimumCylinders: event.target.value === "" ? null : Number(event.target.value) });
+      <label className="form-label">Minimum kilograms per staff discount request
+        <input type="number" inputMode="numeric" min={1} max={MAX_DISCOUNT_MINIMUM_KG} step={1}
+          value={settings.discountMinimumKg ?? ""} disabled={busy} onChange={event => {
+            setSettings({ ...settings, discountMinimumKg: event.target.value === "" ? null : Number(event.target.value) });
             setSaved(false);
           }} />
         <span className="subtle">Leave blank while the minimum is pending. Requests remain available for any order size until a minimum is saved.</span>

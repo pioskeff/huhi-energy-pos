@@ -18,13 +18,17 @@ function readEvidence(file: File) {
   });
 }
 
-export function DepositForm({ destination, balance, initialDate }: {
+export function DepositForm({ destination, balance, initialDate, canCountZero }: {
+  canCountZero: boolean;
   destination: string; balance: number; initialDate: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
+  const [zeroCountSaved, setZeroCountSaved] = useState(false);
+  const [amount, setAmount] = useState("");
+  const finalDeposit = canCountZero && balance > 0 && parseKes(amount) === balance;
   const attempt = useRef<{ key: string; fingerprint: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -44,6 +48,7 @@ export function DepositForm({ destination, balance, initialDate }: {
       const file = values.get("evidence");
       const payload = {
         amountMinor, destination,
+        ...(finalDeposit && values.get("noPhysicalCash") ? { noPhysicalCash: true } : {}),
         referenceCode: String(values.get("referenceCode") ?? ""),
         depositedAt: String(values.get("depositedAt") ?? ""),
         notes: String(values.get("notes") ?? ""),
@@ -60,6 +65,8 @@ export function DepositForm({ destination, balance, initialDate }: {
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.referenceNo) throw new Error(result?.error ?? "Could not confirm the deposit. Retry using the same reference.");
       setReference(result.referenceNo);
+      setZeroCountSaved(Boolean(result.zeroCountSaved));
+      setAmount("");
       attempt.current = null;
       form.reset();
       router.refresh();
@@ -74,17 +81,19 @@ export function DepositForm({ destination, balance, initialDate }: {
     <form className="card cash-form" onSubmit={submit}>
       <h2>Record cash deposit</h2>
       {destination ? <p>Deposit destination <strong>{destination}</strong></p> : <p className="subtle">Ask the owner to set the deposit destination in Business settings.</p>}
+      <p>Outstanding cash remaining <strong>{formatMinor(balance)}</strong>. Record each completed deposit using its own reference.</p>
       <fieldset className="payment-entry" disabled={busy || !destination || balance <= 0}>
-        <label className="form-label">Amount deposited (KES)<input name="amount" inputMode="decimal" required /></label>
+        <label className="form-label">Amount deposited (KES)<input name="amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
         <label className="form-label">Mobile money reference<input name="referenceCode" maxLength={24} required /></label>
         <label className="form-label">Deposit date and time (Nairobi)<input type="datetime-local" name="depositedAt" defaultValue={initialDate} required /></label>
         <label className="form-label">Notes (optional)<input name="notes" maxLength={500} /></label>
         <label className="form-label">Evidence (optional PNG or JPEG, up to 1 MB)<input type="file" name="evidence" accept="image/png,image/jpeg" /></label>
+        {finalDeposit && <label className="check-label"><input name="noPhysicalCash" type="checkbox" /> I counted my cash and have KES 0 left after this deposit. Save my closing cash count.</label>}
         <button className="primary" type="submit">{busy ? "Recording…" : "Record deposit"}</button>
       </fieldset>
       {destination && balance <= 0 && <p className="subtle">There is no outstanding cash to deposit.</p>}
       {error && <p className="error" role="alert">{error}</p>}
-      {reference && <p role="status">Deposit recorded. Internal reference <strong>{reference}</strong>.</p>}
+      {reference && <p role="status">Deposit recorded. Internal reference <strong>{reference}</strong>. {zeroCountSaved && "Your KES 0 closing cash count was saved."}</p>}
     </form>
   );
 }

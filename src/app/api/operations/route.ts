@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { activeBusinessDay, MAIN_YARD } from "@/lib/active-business-day";
+import { activeBusinessDay, isTodaySession, MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { nairobiDateCode } from "@/lib/business-time";
@@ -19,7 +19,8 @@ const schema = z.discriminatedUnion("action", [
 
 export async function GET() {
   if (!await getActiveSession()) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
-  return NextResponse.json({ day: await activeBusinessDay(db) }, { headers: { "Cache-Control": "private, no-store" } });
+  const day = await activeBusinessDay(db);
+  return NextResponse.json({ day: day && { ...day, isToday: isTodaySession(day) } }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -80,11 +81,12 @@ export async function POST(request: Request) {
         ...row,
         actualMinor: requiresCount ? row.actualMinor : 0,
       }));
+      const workersStillHoldingCash = await tx.user.count({ where: { role: "WORKER", id: { in: cash.filter(row => row.expectedMinor > 0 || (row.actualMinor ?? 0) > 0).map(row => row.workerId) } } });
       const variances = cash.filter(row => row.actualMinor !== row.expectedMinor);
       const pendingFieldReview = await tx.fieldStockReturn.findFirst({
         where: { dayId: day.id, hasVariance: true, reviewedAt: null }, select: { requestId: true },
       });
-      if ((pendingFieldReview || count.status === "PENDING" || variances.length || cash.some(row => row.pendingPaybill || row.unverifiedDepositMinor)) && !input.exceptionNote) {
+      if ((workersStillHoldingCash || pendingFieldReview || count.status === "PENDING" || variances.length || cash.some(row => row.pendingPaybill || row.unverifiedDepositMinor)) && !input.exceptionNote) {
         throw new Error("EXCEPTION_NOTE");
       }
       if (cash.some(row => Math.abs(row.expectedMinor) > MAX_MONEY_MINOR ||
@@ -122,7 +124,7 @@ export async function POST(request: Request) {
     }))) return NextResponse.json({ error: "A yard session is already open or this Nairobi business date has already closed." }, { status: 409 });
     if (code === "FIELD_STOCK_OUTSTANDING") return NextResponse.json({ error: "Record a final field stock handback for every assigned worker before closing." }, { status: 409 });
     if (code === "DAY_CLOSED") return NextResponse.json({ error: "This day is already closed. Reload the operations page." }, { status: 409 });
-    if (code === "EXCEPTION_NOTE") return NextResponse.json({ error: "Explain the closing exception for unresolved stock differences, missing cash counts, or pending payment checks." }, { status: 409 });
+    if (code === "EXCEPTION_NOTE") return NextResponse.json({ error: "Explain the closing exception for unresolved stock differences, missing cash counts, staff cash still held, or pending payment checks." }, { status: 409 });
     if (code === "CASH_LIMIT") return NextResponse.json({ error: "A cash balance exceeds the supported amount for closing." }, { status: 409 });
     throw error;
   }

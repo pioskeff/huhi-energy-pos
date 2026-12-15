@@ -70,6 +70,7 @@ export function StockCountForm({ products, operation, offlineAccountId }: { offl
   return (
     <form className="card cash-form" onSubmit={submit}>
       <h2>{title}</h2>
+      {operation?.action === "OPEN" && <p className="subtle">Set aside deliveries received before opening and keep their delivery notes. Exclude those separate quantities from the opening yard count, then post each delivery once after opening. If already unloaded, identify and tally those units separately before counting.</p>}
       <p className="subtle">Count the serviceable full cylinders and empty shells physically in the yard. Differences go to the Owner for review.</p>
       <fieldset className="payment-entry" disabled={busy || !products.length}>
         <div className="table-wrap"><table>

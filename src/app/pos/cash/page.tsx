@@ -6,6 +6,7 @@ import { DateFilter } from "@/components/date-filter";
 import { RecordPagination, readPage, RECORD_PAGE_SIZE } from "@/components/record-pagination";
 import { WorkspaceHeader } from "@/components/workspace-header";
 import { WorkerHeader } from "@/components/worker-header";
+import { activeBusinessDay } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { db } from "@/lib/db";
@@ -20,7 +21,8 @@ export default async function WorkerCashPage({ searchParams }: { searchParams: P
   const filters = await searchParams;
   const page = readPage(filters.page);
   const scope = recordDateFilter(filters);
-  const [totals, settings, deposits] = await Promise.all([
+  const [sessionDay, totals, settings, deposits] = await Promise.all([
+    activeBusinessDay(db),
     workerCashTotals(session.id),
     db.businessSettings.findUniqueOrThrow({
       where: { id: BUSINESS_SETTINGS_ID },
@@ -51,7 +53,7 @@ export default async function WorkerCashPage({ searchParams }: { searchParams: P
         <article className="card stat"><div className="stat-label">Outstanding cash</div><div className="stat-value">{formatMinor(totals.outstandingMinor)}</div></article>
       </div>
       <div className="cash-layout">
-        <DepositForm destination={settings.cashDepositDestination} balance={totals.outstandingMinor} initialDate={initialDate} />
+        <DepositForm canCountZero={session.role === "WORKER" && !!sessionDay} destination={settings.cashDepositDestination} balance={totals.outstandingMinor} initialDate={initialDate} />
         <section className="card cash-list">
           <h2>My deposits</h2>
           <DateFilter action="/pos/cash" period={scope.period} filters={filters} invalid={scope.invalid} />

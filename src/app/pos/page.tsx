@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { BUSINESS_SETTINGS_ID } from "@/lib/business-settings";
 import { discountStatusSelect, isCurrentDiscount } from "@/lib/discounts";
 import { discountLinesSchema } from "@/lib/sale-order";
-import { activeBusinessDay } from "@/lib/active-business-day";
+import { activeBusinessDay, isTodaySession } from "@/lib/active-business-day";
 
 export default async function PosPage({ searchParams }: { searchParams: Promise<{ discount?: string | string[] }> }) {
   const session = await getActiveSession();
@@ -24,7 +24,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }),
     db.businessSettings.findUniqueOrThrow({
       where: { id: BUSINESS_SETTINGS_ID },
-      select: { paybillNumber: true, paybillAccount: true, discountMinimumCylinders: true },
+      select: { paybillNumber: true, paybillAccount: true, discountMinimumKg: true },
     }),
     typeof discount === "string" ? db.discountRequest.findFirst({
       where: { id: discount, workerId: session.id, status: { in: ["PENDING", "APPROVED"] } },
@@ -32,6 +32,7 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
     }) : null,
     activeBusinessDay(db),
   ]);
+  const currentDay = isTodaySession(day);
   const fieldSale = session.role === "WORKER";
   const fieldStock = fieldSale && day ? await db.fieldStockBalance.findMany({
     where: { dayId: day.id, workerId: session.id },
@@ -60,18 +61,18 @@ export default async function PosPage({ searchParams }: { searchParams: Promise<
   }
   return <main className="shell pos-shell">
     {session.role === "BOSS" ? <BossHeader name={session.name} active="pos" /> : session.role === "MANAGER" ? <WorkspaceHeader name={session.name} active="/pos" manager /> : <WorkerHeader name={session.name} active="/pos" />}
-    <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} worker={session.role === "WORKER"} />
+    <DayStatus key={day?.id ?? "closed"} initialReference={day?.referenceNo ?? null} previousDay={!!day && !currentDay} />
     <PosWorkspace
       key={session.id}
       accountId={session.id}
-      offlineDayId={session.role === "BOSS" ? undefined : day?.id}
-      checkoutLocked={fieldSale && (!day || !!handback)}
+      offlineDayId={session.role === "BOSS" || !currentDay ? undefined : day?.id}
+      checkoutLocked={!currentDay || !!handback}
       handbackReference={handback?.referenceNo}
       products={catalogue}
       fieldSale={fieldSale}
       paybill={{ number: settings.paybillNumber, account: settings.paybillAccount }}
       canApprove={session.role === "BOSS"}
-      discountMinimumCylinders={settings.discountMinimumCylinders}
+      discountMinimumKg={settings.discountMinimumKg}
       restored={restored}
       restoreFailed={typeof discount === "string" && !restored}
     />

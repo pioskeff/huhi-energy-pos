@@ -362,7 +362,7 @@ export async function loadBusinessReport(period: ReportPeriod, selection: Return
       note: "Cash carries forward across reporting periods. Only cash from the current payment ledger contributes to the balance." },
     { id: "deposits", title: "Staff deposits", headers: ["Deposit", "Payment reference", "Deposited at", "Cashier", "Amount (KES)", "Status"],
       rows: depositRows.map(row => [row.referenceNo, row.referenceCode, reportDate(row.depositedAt), row.worker.name, kes(row.amountMinor), row.status]) },
-    { id: "outflows", title: "Expenses and cash refunds", headers: ["Outflow", "Recorded at", "Category", "External reference", "Sale receipt", "Cashier", "Authorized by", "Amount (KES)", "Explanation"], rows: outflowRows },
+    { id: "outflows", title: "Expenses and cash refunds", headers: ["Outflow", "Recorded at", "Category", "External reference", "Sale receipt", "Cashier", "Recorded by", "Amount (KES)", "Explanation"], rows: outflowRows },
     { id: "customers", title: "Customer rankings", headers: ["Rank", "Customer", "Category", "Revenue (KES)", "Cylinders", "Kg", "Purchases", "Discounts (KES)", "Refunds (KES)", "Gross profit (KES)", "Cost basis"],
       rows: ranked.map((row, index) => [index + 1, { label: row.name, href: `/dashboard/customers/${row.id}?${period.query}` }, row.category,
         kes(row.revenue), row.units, row.kg, row.orders, kes(row.discount), kes(row.refunds), kes(profit(row)), quality(row)]) },

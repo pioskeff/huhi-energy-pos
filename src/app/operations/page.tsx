@@ -13,7 +13,7 @@ import { OfflineActivity } from "@/components/offline-activity";
 import { StockCountForm } from "@/components/stock-count-form";
 import { WorkerHeader } from "@/components/worker-header";
 import { WorkspaceHeader } from "@/components/workspace-header";
-import { MAIN_YARD } from "@/lib/active-business-day";
+import { isTodaySession, MAIN_YARD } from "@/lib/active-business-day";
 import { getActiveSession } from "@/lib/auth";
 import { nairobiDateCode } from "@/lib/business-time";
 import { dayCashSummary, dayMovements, needsCashResolutionNote } from "@/lib/day-summary";
@@ -91,6 +91,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
     where: { hasVariance: true, reviewedAt: null, dayId: { not: active?.id } },
     select: fieldReturnSelect, orderBy: { createdAt: "asc" }, take: 20,
   }) : [];
+  const previousDay = !!active && !isTodaySession(active);
   const visibleCash = canOversee ? cash : cash.filter(row => row.workerId === user.id);
   const cashiers = new Map(staff.map(row => [row.id, { id: row.id, name: row.name, expectedMinor: 0 }]));
   for (const row of visibleCash) cashiers.set(row.workerId, { id: row.workerId, name: row.name, expectedMinor: row.expectedMinor });
@@ -103,8 +104,9 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
       {!owner && <OfflineActivity accountId={user.id} />}
       <div className="page-title-row"><h1 className="page-title">Daily operations</h1>{!manager && <Link className="secondary" href={owner ? "/dashboard" : "/pos/home"}>Back to workspace</Link>}</div>
       <section className="card cash-list">
-        <h2>{active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>
+        <h2>{previousDay ? "Previous day still open" : active ? "Yard session open" : today?.closedAt ? "Today’s session is closed" : "Yard session not started"}</h2>
         {active && <p>{active.referenceNo} · Opened by {active.openedBy.name} · {stamp(active.openedAt)} · Opening count {active.opening.auditCode}</p>}
+        {previousDay && <p role="status">Finish handbacks and cash reconciliation for this session, close it, then start today. New sales, stock issues and inventory entries are paused.</p>}
         {!active && today?.closedAt && <Link className="table-link" href={`/operations/${today.id}`}>Open today’s closing report</Link>}
         {!active && !today?.closedAt && <p className="subtle" role="status">{manager ? "Start Day to record the opening yard count and enable worker checkout." : "Waiting for the manager to open the day."}</p>}
         <nav className="payment-filters" aria-label="Open operations issues">
@@ -117,7 +119,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
       {active ? <>
         {canOversee && <section className="card cash-list">
           <h2>Field stock</h2>
-          {manager && <FieldStockIssueForm key={active.id} dayId={active.id} workers={fieldWorkers.filter(worker => !returnedWorkers.has(worker.id))}
+          {manager && !previousDay && <FieldStockIssueForm key={active.id} dayId={active.id} workers={fieldWorkers.filter(worker => !returnedWorkers.has(worker.id))}
             products={products.map(product => ({ id: product.id, label: `${product.brand.name} ${product.sizeKg} kg`, available: product.fullQty - product.reservedQty }))} />}
           {awaitingReturn.length ? <div className="table-wrap"><table>
             <thead><tr><th>Worker</th><th>SKU</th><th>Issued full</th><th>Sold</th><th>Full in field</th><th>Empty in field</th></tr></thead>
@@ -143,6 +145,12 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           )}</ul></details>}
         </section>}
         <section className="card cash-list"><h2>Session cash and payments</h2><DayCashBreakdown rows={visibleCash} /></section>
+        {manager && <section className="card cash-list"><h2>Before closing</h2><ul>
+          <li>{fieldWorkersAwaitingReturn.size} worker handback(s) outstanding. A final handback is required for each issued worker.</li>
+          {cash.filter(row => row.expectedMinor > 0 || (row.requiresCount && row.actualMinor === null) || row.pendingPaybill || row.unverifiedDepositMinor).map(row => <li key={row.workerId}>
+            {row.name}{row.expectedMinor > 0 && ` · ${formatMinor(row.expectedMinor)} cash outstanding`}{row.requiresCount && row.actualMinor === null && " · cash count missing or stale"}{row.pendingPaybill > 0 && ` · ${row.pendingPaybill} pending Paybill check(s)`}{row.unverifiedDepositMinor > 0 && ` · ${formatMinor(row.unverifiedDepositMinor)} in deposits awaiting verification`}
+          </li>)}
+        </ul><p>Confirm actual returns and cash. If a worker is absent, escalate unconfirmed stock to the Owner. Explain unresolved cash or payment checks in the closing exception.</p></section>}
         <section className="card cash-list"><h2>Session stock activity</h2>
           <details><summary>Opening stock balances</summary><div className="table-wrap"><table>
             <thead><tr><th>SKU</th><th>Full expected / counted</th><th>Empty expected / counted</th></tr></thead>
@@ -152,7 +160,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           <DayStockMovements rows={movements} />
         </section>
         <div className="cash-layout" id="closing-cash">
-          <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} />
+          <OperationsCashForm key={active.id} dayId={active.id} actorId={user.id} cashiers={[...cashiers.values()]} owner={owner} canRecordExpense={user.role === "WORKER" && !previousDay} />
           {manager && (fieldWorkersAwaitingReturn.size ? <p className="subtle" role="status">Record a final field stock handback for every assigned worker before closing.</p> : <StockCountForm key={`close:${active.id}`} products={stockSheet} operation={{ action: "CLOSE", dayId: active.id }} />)}
         </div>
       </> : manager && !today?.closedAt && <StockCountForm key="open" products={stockSheet} operation={{ action: "OPEN" }} />}

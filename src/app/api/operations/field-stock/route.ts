@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { activeBusinessDay } from "@/lib/active-business-day";
+import { activeBusinessDay, isTodaySession } from "@/lib/active-business-day";
 import { requireRole } from "@/lib/auth";
 import { db, writeTransaction } from "@/lib/db";
 import { requestFingerprint, uniqueConflict } from "@/lib/payment-records";
@@ -46,6 +46,7 @@ export async function POST(request: Request) {
     const result = await writeTransaction(async tx => {
       const day = await activeBusinessDay(tx);
       if (day?.id !== dayId) throw new Error("DAY_NOT_OPEN");
+      if (!isTodaySession(day)) throw new Error("PREVIOUS_DAY_OPEN");
       if (await tx.fieldStockReturn.findUnique({ where: { dayId_workerId: { dayId, workerId } }, select: { requestId: true } })) {
         throw new Error("FIELD_ALREADY_RETURNED");
       }
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
     const replay = await previousIssue();
     if (replay) return replay;
     const code = error instanceof Error ? error.message : "";
+    if (code === "PREVIOUS_DAY_OPEN") return Response.json({ error: "Previous day still open. Close it and start today before issuing stock." }, { status: 409 });
     if (code === "DAY_NOT_OPEN") return Response.json({ error: "This yard session is no longer open. Refresh Daily Operations." }, { status: 409 });
     if (code === "FIELD_ALREADY_RETURNED") return Response.json({ error: "This worker already handed back stock for this session." }, { status: 409 });
     if (code === "WORKER_NOT_AVAILABLE") return Response.json({ error: "Select an active worker." }, { status: 409 });

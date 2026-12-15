@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-export function DayStatus({ initialReference, worker }: { initialReference: string | null; worker: boolean }) {
+export function DayStatus({ initialReference, previousDay }: { initialReference: string | null; previousDay: boolean }) {
   const router = useRouter();
-  const [reference, setReference] = useState(initialReference);
   useEffect(() => {
     const controller = new AbortController();
     async function refresh() {
@@ -17,8 +16,7 @@ export function DayStatus({ initialReference, worker }: { initialReference: stri
           const { day } = await response.json();
           if (controller.signal.aborted) return;
           const nextReference = day?.referenceNo ?? null;
-          setReference(nextReference);
-          if (worker && nextReference !== initialReference) router.refresh();
+          if (nextReference !== initialReference || Boolean(day && !day.isToday) !== previousDay) router.refresh();
         }
       } catch {
         // A temporary disconnect leaves the last known day status visible.
@@ -27,6 +25,6 @@ export function DayStatus({ initialReference, worker }: { initialReference: stri
     const timer = window.setInterval(() => void refresh(), 15000);
     window.addEventListener("focus", refresh);
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [initialReference, router, worker]);
-  return <div className="session-strip"><Link className="table-link" href="/operations">{reference ? `Day open · ${reference}` : worker ? "Waiting for the manager to open the day" : "No day open · Daily operations"}</Link></div>;
+  }, [initialReference, router, previousDay]);
+  return <div className="session-strip"><Link className="table-link" href="/operations">{previousDay ? "Previous day still open. Close it and start today to record new sales." : initialReference ? `Day open · ${initialReference}` : "Waiting for the manager to open the day"}</Link></div>;
 }

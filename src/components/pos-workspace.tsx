@@ -24,9 +24,9 @@ const kes = (value: number) => `KES ${value.toLocaleString("en-KE")}`;
 
 export type RestoredDiscount = { client: Client; items: SaleOrder["items"]; quote: DiscountQuote };
 
-export function PosWorkspace({ accountId, offlineDayId, checkoutLocked, handbackReference, fieldSale, products, paybill, canApprove, discountMinimumCylinders, restored, restoreFailed }: {
+export function PosWorkspace({ accountId, offlineDayId, checkoutLocked, handbackReference, fieldSale, products, paybill, canApprove, discountMinimumKg, restored, restoreFailed }: {
   offlineDayId?: string; accountId: string; checkoutLocked: boolean; handbackReference?: string; fieldSale: boolean; products: Product[]; paybill: { number: string; account: string }; canApprove: boolean;
-  discountMinimumCylinders: number | null;
+  discountMinimumKg: number | null;
   restored?: RestoredDiscount; restoreFailed: boolean;
 }) {
   const router = useRouter();
@@ -92,7 +92,7 @@ export function PosWorkspace({ accountId, offlineDayId, checkoutLocked, handback
   } : null;
   const activeQuoteId = quote && (quote.status === "PENDING" || quote.status === "APPROVED") ? quote.id : null;
   const itemCount = cart.reduce((sum, line) => sum + line.quantity, 0);
-  const needsMoreCylinders = !canApprove && discountMinimumCylinders !== null && itemCount < discountMinimumCylinders;
+  const needsMoreWeight = !canApprove && discountMinimumKg !== null && weightKg < discountMinimumKg;
 
   useEffect(() => {
     if (draftReady) return;
@@ -402,8 +402,8 @@ export function PosWorkspace({ accountId, offlineDayId, checkoutLocked, handback
             ? <button className="link-button" disabled={withdrawing} onClick={() => void withdrawDiscount()}>Withdraw discount</button>
             : quote?.status !== "USED" && <>
               {!order && <p className="subtle">Select a customer to request a discount for these cylinders.</p>}
-              {needsMoreCylinders && <p className="subtle">Discount requests require at least {discountMinimumCylinders} cylinders per order.</p>}
-              <button className="secondary full" disabled={!order || !online || busy || withdrawing || needsMoreCylinders}
+              {needsMoreWeight && <p className="subtle">Discount requests require at least {discountMinimumKg} kg per order.</p>}
+              <button className="secondary full" disabled={!order || !online || busy || withdrawing || needsMoreWeight}
                 onClick={() => setDiscountOpen(true)}>{canApprove ? "Set owner discount" : "Request discount"}</button>
             </>}
         </div>}

@@ -9,7 +9,7 @@ import { amountMinorSchema, mpesaReferenceSchema, requestFingerprint, reservePay
 import { calculateDiscount } from "@/lib/discounts";
 import { loadSaleOrder, orderSchema, saleOrderError } from "@/lib/sale-order";
 import { recordStockMovement, stockIssue } from "@/lib/stock-ledger";
-import { activeBusinessDay } from "@/lib/active-business-day";
+import { activeBusinessDay, isTodaySession, MAIN_YARD } from "@/lib/active-business-day";
 
 const checkoutSchema = orderSchema.extend({
   requestId: z.uuid(),
@@ -96,7 +96,10 @@ export async function POST(request: Request) {
       const day = await activeBusinessDay(tx);
       if (offlineDayId && day?.id !== offlineDayId) throw new Error("OFFLINE_DAY_CHANGED");
       const fieldDay = session.role === "WORKER" ? day : null;
-      if (session.role === "WORKER" && !fieldDay) throw new Error("DAY_NOT_OPEN");
+      if (!day) throw new Error("DAY_NOT_OPEN");
+      if (!isTodaySession(day)) throw new Error("PREVIOUS_DAY_OPEN");
+      const active = await tx.businessDay.updateMany({ where: { id: day.id, activeYard: MAIN_YARD }, data: { activeYard: MAIN_YARD } });
+      if (!active.count) throw new Error(offlineDayId ? "OFFLINE_DAY_CHANGED" : "DAY_NOT_OPEN");
       if (fieldDay && await tx.fieldStockReturn.findUnique({
         where: { dayId_workerId: { dayId: fieldDay.id, workerId: session.id } }, select: { requestId: true },
       })) throw new Error("FIELD_ALREADY_RETURNED");
@@ -211,6 +214,7 @@ export async function POST(request: Request) {
     if (orderIssue) return NextResponse.json({ error: orderIssue.message }, { status: orderIssue.status });
     if (message === "DISCOUNT_UNAVAILABLE") return NextResponse.json({ error: "This approval no longer matches the order. Return to the cart and check its discount status." }, { status: 409 });
     if (message === "OFFLINE_DAY_CHANGED") return NextResponse.json({ error: "The yard session changed before this sale synced. Reconcile the cash and stock with the manager." }, { status: 409 });
+    if (message === "PREVIOUS_DAY_OPEN") return NextResponse.json({ error: "Previous day still open. Ask the manager to close it and start today before recording sales." }, { status: 409 });
     if (message === "DAY_NOT_OPEN") return NextResponse.json({ error: "Waiting for the manager to open the day." }, { status: 409 });
     if (message === "FIELD_ALREADY_RETURNED") return NextResponse.json({ error: "Your final stock handback is already recorded for this session." }, { status: 409 });
     if (message === "INSUFFICIENT_FIELD_STOCK") return NextResponse.json({ error: "This order exceeds your assigned field stock. Ask the manager for a top-up." }, { status: 409 });
